@@ -454,7 +454,12 @@ def _register_core_routes(router: ApiRouter, auth_adapter: Any) -> None:
     ))
     router.register(RouteSpec(
         path="/api/v1/healthz", methods=frozenset({"GET"}),
-        handler=lambda request, _params: HttpResponse(*health.healthz(services.health)),
+        handler=lambda request, _params: HttpResponse(
+            *health.healthz(
+                services.health,
+                integration_summary=services.integrations.state_summary_all if services.integrations else None,
+            )
+        ),
         operation_id="healthz", summary="Safe operator health report", tags=("health",),
         auth_required=False, response_schema={"type": "object"},
         responses={"200": "Health report", "503": "A required dependency is unavailable"},
@@ -551,9 +556,12 @@ def create_router(services: ApiServices) -> ApiRouter:
         assets,
         assets_discovery,
         audit,
+        branding,
+        compliance,
         evidence,
         findings,
         integrations,
+        license as license_routes,
         metrics,
         notifications,
         organizations,
@@ -585,6 +593,9 @@ def create_router(services: ApiServices) -> ApiRouter:
     search.register(router)
     analytics.register(router)
     audit.register(router)
+    branding.register(router)
+    compliance.register(router)
+    license_routes.register(router)
     integrations.register(router)
     notifications.register(router)
     metrics.register(router)

@@ -8,6 +8,7 @@ from typing import Any
 
 import models
 import redact
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
@@ -235,16 +236,6 @@ def register(router: ApiRouter) -> None:
         )
         return HttpResponse(202, {"data": _ticket_view(ticket)})
 
-    common_project = {
-        "tags": ("remediation",),
-        "scope_kind": "project",
-        "scope_parameter": "project_id",
-        "response_schema": {"type": "object"},
-    }
-    common_ticket = {
-        "tags": ("remediation",),
-        "response_schema": {"type": "object"},
-    }
     router.register(RouteSpec(
         path="/api/v1/projects/{project_id}/remediations",
         methods=frozenset({"GET"}),
@@ -253,7 +244,10 @@ def register(router: ApiRouter) -> None:
         summary="List bounded project remediation tickets and status history references",
         permission="remediation.read",
         responses={"200": "Project remediation ticket page"},
-        **common_project,
+        tags=("remediation",),
+        scope_kind="project",
+        scope_parameter="project_id",
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/projects/{project_id}/findings/{finding_id}/remediation",
@@ -264,7 +258,10 @@ def register(router: ApiRouter) -> None:
         permission="remediation.update",
         request_schema={"type": "object", "additionalProperties": False},
         responses={"201": "Remediation ticket", "404": "Finding not found"},
-        **common_project,
+        tags=("remediation",),
+        scope_kind="project",
+        scope_parameter="project_id",
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}",
@@ -274,7 +271,8 @@ def register(router: ApiRouter) -> None:
         summary="Read a tenant-authorized remediation ticket and bounded history",
         permission="remediation.read",
         responses={"200": "Remediation ticket"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}/status",
@@ -292,7 +290,8 @@ def register(router: ApiRouter) -> None:
             },
         },
         responses={"200": "Updated remediation ticket", "409": "Invalid state transition"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}/assignment",
@@ -307,7 +306,8 @@ def register(router: ApiRouter) -> None:
             "properties": {"owner_id": {"type": "string", "minLength": 1, "maxLength": 128}},
         },
         responses={"200": "Assigned ticket", "400": "Owner is invalid or outside the tenant"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}/due-date",
@@ -322,7 +322,8 @@ def register(router: ApiRouter) -> None:
             "properties": {"due_at": {"type": "string", "format": "date-time", "maxLength": 20}},
         },
         responses={"200": "Updated due date"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}/comments",
@@ -337,7 +338,8 @@ def register(router: ApiRouter) -> None:
             "properties": {"comment": {"type": "string", "minLength": 1, "maxLength": 2000}},
         },
         responses={"201": "Comment added"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path="/api/v1/remediations/{ticket_id}/verification",
@@ -348,7 +350,8 @@ def register(router: ApiRouter) -> None:
         permission="remediation.verify",
         request_schema={"type": "object", "additionalProperties": False},
         responses={"202": "Verification scan queued", "409": "Ticket is not ready for verification"},
-        **common_ticket,
+        tags=("remediation",),
+        response_schema={"type": "object"},
     ))
 
 

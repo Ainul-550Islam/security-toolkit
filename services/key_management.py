@@ -11,9 +11,9 @@ import base64
 import binascii
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
-
 
 _ACTIVE_KEY_ID_ENV = "SECURITY_TOOLKIT_ENCRYPTION_ACTIVE_KEY_ID"
 _ACTIVE_KEY_ENV = "SECURITY_TOOLKIT_ENCRYPTION_KEY"
@@ -60,7 +60,7 @@ class EnvironmentKeyProvider:
     def __init__(self, environ: dict[str, str] | None = None) -> None:
         self._environ = environ
 
-    def _env(self) -> dict[str, str]:
+    def _env(self) -> Mapping[str, str]:
         return os.environ if self._environ is None else self._environ
 
     def active_key_id(self) -> str:

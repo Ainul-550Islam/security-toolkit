@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from services.customer_resource_service import _domain_module
 
@@ -182,12 +183,12 @@ class AuditService:
                 where += " AND action=?"
                 args += (action,)
             count_rows = self.db.query(
-                "SELECT COUNT(*) AS total FROM audit_events WHERE " + where,
+                "SELECT COUNT(*) AS total FROM audit_events WHERE " + where,  # noqa: S608 - static clause, ?-bound
                 args,
                 limit=1,
             )
             rows = self.db.query(
-                "SELECT id, ts, action, actor, object_type, object_id, org_id, "
+                "SELECT id, ts, action, actor, object_type, object_id, org_id, "  # noqa: S608 - static clause, ?-bound
                 "project_id, metadata, event_hash FROM audit_events WHERE " +
                 where + " ORDER BY rowid DESC LIMIT ? OFFSET ?",
                 args + (limit, offset),

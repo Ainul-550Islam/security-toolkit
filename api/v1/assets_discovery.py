@@ -7,12 +7,14 @@ second scanner/work queue.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any
 
 import models
 import redact
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
@@ -119,7 +121,7 @@ def _scan_view(scan: Any, jobs: list[Any]) -> dict[str, Any]:
         if type(value) is int and 0 <= value <= 1_000_000:
             safe_summary[key] = value
     risk_score = summary.get("risk_score")
-    if type(risk_score) in (int, float) and math.isfinite(float(risk_score)):
+    if isinstance(risk_score, (int, float)) and not isinstance(risk_score, bool) and math.isfinite(float(risk_score)):
         safe_summary["risk_score"] = risk_score
     risk_level = str(summary.get("risk_level", "")).casefold()
     if risk_level in {"info", "low", "medium", "high", "critical", "unknown"}:
@@ -162,6 +164,7 @@ def _profiles(services: Any) -> list[dict[str, str]]:
         try:
             profile = services.jobs.registry.get(name)
         except Exception:
+            logging.getLogger("security_toolkit.api").debug("Skipping unavailable discovery profile %s", name)
             continue
         result.append({"name": name, "description": str(profile.description)[:300]})
     return result

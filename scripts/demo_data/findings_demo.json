@@ -1,0 +1,69 @@
+{
+  "label": "DEMO DATA - Synthetic Curated Findings",
+  "findings": [
+    {
+      "schema_version": 1,
+      "id": "demo-finding-001",
+      "scanner": "iac",
+      "rule_id": "iac-s3-public-read",
+      "title": "DEMO DATA: S3 bucket allows public read access",
+      "severity": "critical",
+      "status": "open",
+      "target_kind": "cloud_resource",
+      "target": "arn:aws:s3:::acme-demo-public-bucket",
+      "fingerprint": "demo-fp-001",
+      "detected_at": "2026-11-26T00:00:00Z",
+      "evidence": {
+        "summary": "Bucket ACL grants AllUsers READ"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "demo-finding-002",
+      "scanner": "web",
+      "rule_id": "web-missing-csp",
+      "title": "DEMO DATA: Missing Content-Security-Policy header",
+      "severity": "high",
+      "status": "in_progress",
+      "target_kind": "web_endpoint",
+      "target": "https://portal.acme-demo.com/login",
+      "fingerprint": "demo-fp-002",
+      "detected_at": "2026-11-26T00:00:00Z",
+      "evidence": {
+        "summary": "Response headers omit Content-Security-Policy"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "demo-finding-003",
+      "scanner": "container",
+      "rule_id": "container-root-user",
+      "title": "DEMO DATA: Container image runs as root user",
+      "severity": "medium",
+      "status": "resolved",
+      "target_kind": "container_image",
+      "target": "ghcr.io/acme-demo/api:1.4.2",
+      "fingerprint": "demo-fp-003",
+      "detected_at": "2026-11-26T00:00:00Z",
+      "evidence": {
+        "summary": "USER directive missing in Dockerfile"
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "demo-finding-004",
+      "scanner": "tls",
+      "rule_id": "tls-weak-cipher",
+      "title": "DEMO DATA: Legacy TLS cipher suite enabled",
+      "severity": "low",
+      "status": "suppressed",
+      "target_kind": "host",
+      "target": "legacy-gw.globex-demo.com:443",
+      "fingerprint": "demo-fp-004",
+      "detected_at": "2026-11-26T00:00:00Z",
+      "evidence": {
+        "summary": "TLS_RSA_WITH_AES_128_CBC_SHA negotiated"
+      }
+    }
+  ]
+}

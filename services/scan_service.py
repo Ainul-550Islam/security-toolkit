@@ -7,6 +7,7 @@ remains in the existing worker and scanner registry.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 from uuid import uuid4
 
@@ -193,7 +194,7 @@ class ScanService:
                         self.platform.scan_set_error(scan.id, failure_code, failure_message)
                         self.platform.scan_transition(scan.id, "failed")
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("Failed to mark aborted scan failed")
             raise
         return self.platform.scan_get(scan.id), job
 
@@ -267,7 +268,7 @@ class ScanService:
             raise errors.ValidationError("scan status is not supported")
         if profile:
             self._profile(profile, allow_internal=True)
-        scans = self.platform.scan_list(project_id, limit=limit)
+        scans = list(self.platform.scan_list(project_id, limit=limit))
         if status:
             scans = [scan for scan in scans if scan.status == status]
         if profile:

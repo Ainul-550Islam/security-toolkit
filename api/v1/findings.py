@@ -6,6 +6,7 @@ from typing import Any
 
 import models
 import redact
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
@@ -72,7 +73,7 @@ def _finding_view(finding: Any) -> dict[str, Any]:
 
 
 def _evidence_view(row: dict[str, Any]) -> dict[str, Any]:
-    view = {
+    view: dict[str, Any] = {
         "id": str(row.get("id", "")),
         "finding_id": str(row.get("finding_id", "")),
         "evidence_type": str(row.get("evidence_type", "")),

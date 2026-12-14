@@ -82,7 +82,7 @@ class RemediationService:
 
     def _resolve_org_for_project(self, project_id: str, org_id: str | None) -> str:
         project = self._project(org_id or "", project_id)
-        return project.org_id
+        return str(project.org_id)
 
     def list_tickets(
         self,
@@ -100,7 +100,7 @@ class RemediationService:
             raise errors.ValidationError("remediation result window is limited")
         if status and status not in models.REMEDIATION_STATUSES:
             raise errors.ValidationError("remediation status is not supported")
-        return self.engine.list_tickets(project_id, status=status, limit=limit + offset)[offset:]
+        return list(self.engine.list_tickets(project_id, status=status, limit=limit + offset)[offset:])
 
     def ensure(
         self,
@@ -113,7 +113,7 @@ class RemediationService:
         ticket = self.engine.ensure(finding_id, actor=actor)
         if str(ticket.get("org_id", "")) != project.org_id or str(ticket.get("project_id", "")) != project.id:
             raise errors.PersistenceError("remediation ticket ownership mismatch")
-        return ticket
+        return dict(ticket)
 
     def view(
         self,
@@ -125,7 +125,7 @@ class RemediationService:
         self._ticket(ticket_id, org_id)
         if type(history_limit) is not int or not 1 <= history_limit <= 100:
             raise errors.ValidationError("remediation history limit is outside the allowed range")
-        return self.engine.view(ticket_id, history_limit=history_limit)
+        return dict(self.engine.view(ticket_id, history_limit=history_limit))
 
     def status(
         self,
@@ -139,7 +139,7 @@ class RemediationService:
         self._ticket(ticket_id, org_id)
         if new_status not in models.REMEDIATION_STATUSES:
             raise errors.ValidationError("remediation status is not supported")
-        return self.engine.status(ticket_id, new_status, actor=actor, reason=reason)
+        return dict(self.engine.status(ticket_id, new_status, actor=actor, reason=reason))
 
     def assign(
         self,
@@ -161,7 +161,7 @@ class RemediationService:
         assigned = self.engine.assign(ticket_id, owner_type, owner_id, actor=actor)
         if str(assigned.get("org_id", "")) != ticket["org_id"]:
             raise errors.PersistenceError("remediation assignment scope mismatch")
-        return assigned
+        return dict(assigned)
 
     def set_due(
         self,
@@ -172,7 +172,7 @@ class RemediationService:
         org_id: str | None = None,
     ) -> dict[str, Any]:
         self._ticket(ticket_id, org_id)
-        return self.engine.set_due(ticket_id, due_at, actor=actor)
+        return dict(self.engine.set_due(ticket_id, due_at, actor=actor))
 
     def add_comment(
         self,
@@ -183,7 +183,7 @@ class RemediationService:
         org_id: str | None = None,
     ) -> dict[str, Any]:
         self._ticket(ticket_id, org_id)
-        return self.engine.add_comment(ticket_id, comment, actor=actor)
+        return dict(self.engine.add_comment(ticket_id, comment, actor=actor))
 
     def request_verification(
         self,
@@ -196,7 +196,7 @@ class RemediationService:
         result = self.engine.request_verification(ticket_id, actor=actor)
         if str(result.get("org_id", "")) != ticket["org_id"]:
             raise errors.PersistenceError("verification request scope mismatch")
-        return result
+        return dict(result)
 
     def list_verifications(
         self,
@@ -211,11 +211,11 @@ class RemediationService:
             raise errors.ValidationError("verification page limit is outside the allowed range")
         if status and status not in models.VERIFICATION_STATUSES:
             raise errors.ValidationError("verification status is not supported")
-        return self.engine.list_verifications(project_id, limit=limit, status=status)
+        return list(self.engine.list_verifications(project_id, limit=limit, status=status))
 
     def sla_get(self, project_id: str, *, org_id: str | None = None) -> dict[str, Any]:
         self._resolve_org_for_project(project_id, org_id)
-        return self.engine.sla_get(project_id)
+        return dict(self.engine.sla_get(project_id))
 
     def sla_set(
         self,
@@ -227,7 +227,7 @@ class RemediationService:
         org_id: str | None = None,
     ) -> dict[str, Any]:
         self._resolve_org_for_project(project_id, org_id)
-        return self.engine.sla_set(project_id, priority=priority, hours=hours, actor=actor)
+        return dict(self.engine.sla_set(project_id, priority=priority, hours=hours, actor=actor))
 
 
 __all__ = ["RemediationService"]

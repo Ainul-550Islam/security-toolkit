@@ -1,0 +1,13 @@
+{
+  "id": "iso27001_2022_annex_a",
+  "name": "ISO/IEC 27001:2022 Annex A",
+  "version": "2022",
+  "disclaimer": "Evidence mapping only — not a certification, audit, or proof of compliance.",
+  "controls": [
+    { "id": "A.5.15", "family": "Organizational", "title": "Access control", "title_verified": false, "description": "Rules to control physical and logical access to information and assets." },
+    { "id": "A.8.9", "family": "Technological", "title": "Configuration management", "title_verified": false, "description": "Configurations of hardware, software, services, and networks are managed." },
+    { "id": "A.8.20", "family": "Technological", "title": "Networks security", "title_verified": false, "description": "Networks and network devices are secured and controlled." },
+    { "id": "A.8.24", "family": "Technological", "title": "Use of cryptography", "title_verified": false, "description": "Rules for effective use of cryptography to protect data." },
+    { "id": "A.8.8", "family": "Technological", "title": "Management of technical vulnerabilities", "title_verified": false, "description": "Technical vulnerabilities are identified and addressed." }
+  ]
+}

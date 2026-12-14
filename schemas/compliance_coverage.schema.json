@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://security-toolkit.local/schemas/v1/compliance_coverage.schema.json",
+  "title": "ComplianceCoverage",
+  "description": "Evidence mapping coverage response (never emits compliant).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["framework_id", "framework_name", "version", "disclaimer", "summary", "controls"],
+  "properties": {
+    "framework_id": { "type": "string", "description": "Framework identifier." },
+    "framework_name": { "type": "string", "description": "Framework display name." },
+    "version": { "type": "string", "description": "Framework version." },
+    "disclaimer": { "type": "string", "description": "Mandatory no-certification disclaimer." },
+    "summary": {
+      "type": "object",
+      "description": "Counts of control evidence states.",
+      "additionalProperties": false,
+      "required": ["evidence_present", "gaps_found", "not_assessed"],
+      "properties": {
+        "evidence_present": { "type": "integer", "minimum": 0, "description": "Controls with supporting evidence." },
+        "gaps_found": { "type": "integer", "minimum": 0, "description": "Controls with open/in-progress findings." },
+        "not_assessed": { "type": "integer", "minimum": 0, "description": "Controls with no mapped findings." }
+      }
+    },
+    "controls": {
+      "type": "array",
+      "description": "Per-control evidence mapping entries.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "family", "title", "title_verified", "status", "relationship", "finding_ids"],
+        "properties": {
+          "id": { "type": "string", "description": "Control ID." },
+          "family": { "type": "string", "description": "Control family." },
+          "title": { "type": "string", "description": "Control title." },
+          "title_verified": { "type": "boolean", "description": "Whether title was verified." },
+          "status": { "type": "string", "enum": ["evidence_present", "gaps_found", "not_assessed"], "description": "Evidence state." },
+          "relationship": { "type": "string", "enum": ["supports_evidence_for"], "description": "Mapping relationship." },
+          "finding_ids": { "type": "array", "items": { "type": "string" }, "description": "Linked finding IDs." }
+        }
+      }
+    }
+  }
+}

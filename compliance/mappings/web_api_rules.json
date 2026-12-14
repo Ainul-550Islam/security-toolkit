@@ -1,0 +1,25 @@
+{
+  "id": "web_api_rules",
+  "disclaimer": "Evidence mapping only — supports evidence for listed controls; not a certification.",
+  "mappings": [
+    {
+      "rule_id": "web-missing-csp",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "owasp": ["A05:2021"],
+        "nist_csf_2_0": ["PR.PS"],
+        "cis_controls_v8": ["CIS-4"]
+      }
+    },
+    {
+      "rule_id": "tls-weak-cipher",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "owasp": ["A02:2021"],
+        "nist_csf_2_0": ["PR.DS"],
+        "soc2_tsc": ["CC6.7"],
+        "iso27001_2022_annex_a": ["A.8.24"]
+      }
+    }
+  ]
+}

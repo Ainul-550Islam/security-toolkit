@@ -1,0 +1,49 @@
+OWNER: <Copyright Holder Name — replace this placeholder before distribution>
+
+PROPRIETARY EVALUATION-ONLY LICENCE
+Copyright (c) 2026 OWNER (as identified on line 1 above). All rights reserved.
+
+1. Ownership and Reservation of Rights
+This software, source code, schemas, templates, documentation, and associated
+materials ("Software") are proprietary to OWNER. Except for the limited,
+revocable evaluation permission expressly granted below, no licence, title, or
+interest in or to the Software or any intellectual property rights therein is
+granted, assigned, or implied.
+
+2. Limited Evaluation Permission
+Subject to compliance with all terms of this Licence and applicable law, OWNER
+grants the recipient a personal, non-exclusive, non-transferable,
+non-sublicensable, revocable permission solely to inspect, build, and run the
+Software in an isolated internal environment for technical evaluation and due
+diligence.
+
+3. Restrictions
+Unless separately authorized in a written agreement signed by OWNER, you may
+NOT:
+  (a) use the Software in production, commercial operations, managed services,
+      consulting engagements, or paid assessments;
+  (b) copy, redistribute, publish, sublicense, lease, sell, or make the
+      Software available to any third party;
+  (c) remove, obscure, or alter any copyright, proprietary, or attribution
+      notices in the Software; or
+  (d) use any active network testing module of the Software against any system
+      without prior written authorization from the system's lawful owner.
+
+4. Third-Party Components
+The Software references open-source runtime libraries installed separately via
+package manifests; those components remain subject to their respective open-
+source licences as listed in THIRD_PARTY_NOTICES.md.
+
+5. Termination
+This evaluation permission terminates automatically upon any breach of its
+terms or upon written notice from OWNER. Upon termination, you must cease all
+use of the Software and destroy all copies in your possession or control.
+
+6. Disclaimer of Warranty and Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, ACCURACY, SECURITY, REGULATORY COMPLIANCE, OR
+NON-INFRINGEMENT. IN NO EVENT SHALL OWNER OR CONTRIBUTORS BE LIABLE FOR ANY
+CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT, OR OTHERWISE,
+ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

@@ -4,11 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "security-toolkit"
-version = "0.1.0"
-description = "Defensive security assessment and governance platform."
+dynamic = ["version"]
+description = "Defensive security assessment, posture management, and governance platform."
 readme = "README.md"
+# Synchronized with .python-version (3.11).
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
+classifiers = [
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Security",
+]
 
 # AES-GCM is backed by pyca/cryptography rather than a local cipher. Pin its
 # mandatory CFFI/pycparser dependency tree as well; rationale is in
@@ -43,8 +50,12 @@ cloud-gcp = [
 # native/ trees.
 packages = ["core", "config", "interfaces", "services", "api", "api.v1"]
 
+[tool.setuptools.dynamic]
+version = { attr = "core.version.VERSION" }
+
 [tool.mypy]
 python_version = "3.11"
+mypy_path = ["python"]
 files = ["core", "config", "interfaces", "services", "api"]
 warn_return_any = true
 warn_unused_configs = true
@@ -56,16 +67,44 @@ check_untyped_defs = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
-# The legacy python/ package predates these boundaries and is migrated
-# incrementally; it is not type-checked yet.
+# The legacy python/ modules predate strict foundation typing and are migrated
+# incrementally; resolve their top-level module names via mypy_path without
+# enforcing strict checks inside python/ itself.
 [[tool.mypy.overrides]]
-module = ["python.*"]
+module = [
+    "alerts",
+    "errors",
+    "identity",
+    "metrics",
+    "models",
+    "notify",
+    "rbac",
+    "redact",
+    "store",
+]
+follow_imports = "silent"
 ignore_errors = true
+
+# Optional cloud SDKs live in [project.optional-dependencies] and are not
+# installed in the minimal runtime environment.
+[[tool.mypy.overrides]]
+module = [
+    "azure.*",
+    "boto3",
+    "botocore.*",
+    "google",
+    "google.*",
+]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-exclude = ["native", "build", "dist", ".venv"]
+exclude = ["native", "build", "dist", ".venv", "web/node_modules", "web/dist"]
+# Legacy Phase 1-13 modules are audited explicitly via `make ruff-legacy`
+# (`python3 -m ruff check --config "extend-exclude=[]" python main.py cloudsec_cmd.py --statistics`) so
+# their backlog count stays visible instead of being silenced with broad ignores.
+extend-exclude = ["python", "main.py", "cloudsec_cmd.py"]
 
 [tool.ruff.lint]
 select = [
@@ -81,5 +120,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# Tests legitimately use assert and construct deliberately bad inputs.
-"tests/*" = ["S101", "S105", "S106", "S108"]
+# Tests legitimately use assert, subprocess CLI invocations, and synthetic inputs.
+"tests/*" = ["S101", "S105", "S106", "S108", "S603", "S607"]
+# Repository maintenance scripts invoke git/openssl with fixed argument arrays.
+"scripts/*" = ["S603", "S607"]

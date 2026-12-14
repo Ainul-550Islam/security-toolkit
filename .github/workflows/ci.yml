@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-typecheck:
+    name: Repo Hygiene, Ruff & Strict Mypy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python from .python-version
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Check repository hygiene
+        run: python scripts/check_repo_hygiene.py
+
+      - name: Byte-compile Python modules
+        run: python -m compileall -q api core config interfaces services python tests scripts
+
+      - name: Run Ruff on strict packages
+        run: python -m ruff check core config interfaces services api schemas native scripts tests/test_packaging.py tests/test_active_gating.py tests/test_docs_claims.py
+
+      - name: Report legacy python/ Ruff backlog statistics (tracked, not hidden)
+        run: python -m ruff check --config "extend-exclude=[]" python main.py cloudsec_cmd.py --statistics || true
+
+      - name: Run strict mypy
+        run: python -m mypy --config-file pyproject.toml core config interfaces services api
+
+  python-tests:
+    name: Python Test Suite
+    runs-on: ubuntu-latest
+    needs: [lint-and-typecheck]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python from .python-version
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install pinned runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run full Python test suite
+        env:
+          SECTOOLKIT_DATA_DIR: ${{ runner.temp }}/sectk-data
+          SECTOOLKIT_RESULTS_DIR: ${{ runner.temp }}/sectk-results
+        run: python tests/run_tests.py
+
+      - name: Re-verify repository hygiene post-tests
+        run: python scripts/check_repo_hygiene.py
+
+  web:
+    name: Web UI Lint, Typecheck, Test, Build & Audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Typecheck frontend
+        run: npm run typecheck
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Run frontend unit tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Audit high/critical npm vulnerabilities
+        run: npm audit --audit-level=high
+
+  docker:
+    name: Docker Build (No Push) & Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Generate ephemeral dev TLS cert and validate compose config
+        run: |
+          sh scripts/gen_dev_tls.sh
+          docker compose config -q
+
+      - name: Build container image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: security-toolkit:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  native:
+    name: Native Rust & C++ Scaffolds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "native/rust -> target"
+
+      - name: Run Rust workspace tests and compile CLI tools
+        run: |
+          cargo test --manifest-path native/rust/Cargo.toml
+          rustc -O rust/port_scanner.rs -o /tmp/port_scanner
+          rustc -O rust/dir_fuzzer.rs -o /tmp/dir_fuzzer
+
+      - name: Build and test C++ library
+        run: |
+          cmake -S native/cpp -B native/cpp/build
+          cmake --build native/cpp/build
+          ctest --test-dir native/cpp/build --output-on-failure

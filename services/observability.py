@@ -12,8 +12,8 @@ import re
 import time
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from services.customer_resource_service import _domain_module
 
@@ -61,7 +61,7 @@ class OperationScope(AbstractContextManager["OperationScope"]):
 
     def __init__(
         self,
-        service: "ObservabilityService",
+        service: ObservabilityService,
         *,
         request_id: str,
         tenant_id: str,
@@ -78,12 +78,12 @@ class OperationScope(AbstractContextManager["OperationScope"]):
         self.counter = counter
         self.duration_metric = duration_metric
         self.started_monotonic = time.monotonic()
-        self.started_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        self.started_at = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
-    def __enter__(self) -> "OperationScope":
+    def __enter__(self) -> OperationScope:
         return self
 
-    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> bool:
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> Literal[False]:
         duration = max(0.0, time.monotonic() - self.started_monotonic)
         if exc_type is None:
             result = "success"

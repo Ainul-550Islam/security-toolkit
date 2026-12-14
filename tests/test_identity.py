@@ -10,14 +10,18 @@
 #
 #  The network is never touched: OIDC discovery/token/JWKS fetches are
 #  replaced by the in-process JWKS cache; SAML responses are signed locally
-#  with the committed test key (openssl CLI only produces test vectors).
+#  with an ephemeral RSA keypair generated at runtime into a tempdir via
+#  pyca/cryptography (never committed to git).
 # ============================================================================
 from __future__ import annotations
 
+import atexit
 import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,6 +30,11 @@ import time
 import unittest
 import uuid
 from unittest.mock import patch
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.x509.oid import NameOID
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 sys.path.insert(0, os.path.dirname(__file__))
@@ -41,10 +50,91 @@ import scim_service
 import sso_service
 import totp
 
-FIX = os.path.join(os.path.dirname(__file__), "fixtures")
-P8_KEY = os.path.join(FIX, "p8test.key")
-P8_PUB = os.path.join(FIX, "p8test.pub")
-P8_CRT = os.path.join(FIX, "p8test.crt")
+_P8_TMPDIR: str | None = None
+P8_KEY: str = ""
+P8_PUB: str = ""
+P8_CRT: str = ""
+
+
+def _write_rsa_keypair_and_cert(directory: str) -> tuple[str, str, str]:
+    """Generate an ephemeral 2048-bit RSA keypair and self-signed cert in `directory`."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+    subject = issuer = x509.Name([
+        x509.NameAttribute(NameOID.COMMON_NAME, "saml-idp.example.com"),
+    ])
+    now_utc = datetime.now(timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(public_key)
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now_utc - timedelta(days=1))
+        .not_valid_after(now_utc + timedelta(days=30))
+        .sign(private_key, hashes.SHA256())
+    )
+    key_path = os.path.join(directory, "p8test.key")
+    pub_path = os.path.join(directory, "p8test.pub")
+    crt_path = os.path.join(directory, "p8test.crt")
+    with open(key_path, "wb") as fh:
+        fh.write(
+            private_key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            )
+        )
+    with open(pub_path, "wb") as fh:
+        fh.write(
+            public_key.public_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+        )
+    with open(crt_path, "wb") as fh:
+        fh.write(cert.public_bytes(serialization.Encoding.PEM))
+    return key_path, pub_path, crt_path
+
+
+def _ensure_p8_fixtures() -> tuple[str, str, str]:
+    global _P8_TMPDIR, P8_KEY, P8_PUB, P8_CRT
+    if (
+        _P8_TMPDIR
+        and os.path.isfile(P8_KEY)
+        and os.path.isfile(P8_PUB)
+        and os.path.isfile(P8_CRT)
+    ):
+        return P8_KEY, P8_PUB, P8_CRT
+    _P8_TMPDIR = tempfile.mkdtemp(prefix="sectk_p8_fixture_")
+    P8_KEY, P8_PUB, P8_CRT = _write_rsa_keypair_and_cert(_P8_TMPDIR)
+    return P8_KEY, P8_PUB, P8_CRT
+
+
+def _cleanup_p8_fixtures() -> None:
+    global _P8_TMPDIR
+    if _P8_TMPDIR and os.path.isdir(_P8_TMPDIR):
+        shutil.rmtree(_P8_TMPDIR, ignore_errors=True)
+    _P8_TMPDIR = None
+
+
+atexit.register(_cleanup_p8_fixtures)
+
+
+def setUpModule() -> None:
+    _ensure_p8_fixtures()
+
+
+def tearDownModule() -> None:
+    _cleanup_p8_fixtures()
+
+
+def _rsa_sha256_sign(pem_key_path: str, payload: bytes) -> bytes:
+    with open(pem_key_path, "rb") as fh:
+        key = serialization.load_pem_private_key(fh.read(), password=None)
+    assert isinstance(key, rsa.RSAPrivateKey)
+    return key.sign(payload, padding.PKCS1v15(), hashes.SHA256())
+
 
 DSIG = "http://www.w3.org/2000/09/xmldsig#"
 SAML_NS = "urn:oasis:names:tc:SAML:2.0:assertion"
@@ -61,12 +151,12 @@ def _b64std(data: bytes) -> str:
 
 
 def make_jwt(payload: dict, *, alg: str = "RS256", kid: str = "testkey"):
-    """Sign a JWT with the committed TEST private key (openssl CLI)."""
+    """Sign a JWT with the runtime-generated ephemeral RSA test key."""
+    key_path, _, _ = _ensure_p8_fixtures()
     header = {"alg": alg, "typ": "JWT", "kid": kid}
     signing = (_b64u(json.dumps(header).encode("utf-8")) + "." +
                _b64u(json.dumps(payload).encode("utf-8"))).encode("utf-8")
-    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", P8_KEY],
-                         input=signing, capture_output=True, check=True).stdout
+    sig = _rsa_sha256_sign(key_path, signing)
     return signing.decode("ascii") + "." + _b64u(sig)
 
 
@@ -121,16 +211,21 @@ def saml_response(**overrides) -> str:
         in_resp, now, dest, resp_issuer, assertion, extra)
 
 
-def sign_saml(xml: str, *, key: str = P8_KEY, cert: str = P8_CRT,
+def sign_saml(xml: str, *, key: str | None = None, cert: str | None = None,
               digest_b64: str | None = None) -> str:
     """Insert an enveloped signature as the LAST child of the single
     assertion and sign the exclusive-C14N SignedInfo (exactly what
     pki.verify_xmldsig checks). `digest_b64` substitutes a wrong digest."""
+    default_key, _, default_cert = _ensure_p8_fixtures()
+    key_path = key or default_key
+    cert_path = cert or default_cert
     root = pki.safe_xml_root(xml)
     assertion = pki.find_child(root, SAML_NS, "Assertion")
     digest = digest_b64 if digest_b64 is not None else _b64std(
         hashlib.sha256(pki.exc_c14n(assertion).encode("utf-8")).digest())
     aid = assertion.getAttribute("ID")
+    with open(cert_path, encoding="utf-8") as cert_fh:
+        cert_b64 = "".join(cert_fh.read().splitlines()[1:-1])
     sig_blob = (
         '<ds:Signature xmlns:ds="%s">'
         '<ds:SignedInfo>'
@@ -147,16 +242,14 @@ def sign_saml(xml: str, *, key: str = P8_KEY, cert: str = P8_CRT,
         "<ds:SignatureValue>__SIG__</ds:SignatureValue>"
         "<ds:KeyInfo><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate>"
         "</ds:X509Data></ds:KeyInfo></ds:Signature>") % (
-        DSIG, aid, digest, "".join(open(cert).read().splitlines()[1:-1]))
+        DSIG, aid, digest, cert_b64)
     out = xml.replace("</saml:AttributeStatement>",
                       "</saml:AttributeStatement>" + sig_blob, 1)
     root2 = pki.safe_xml_root(out)
     sig_el = pki.find_child(pki.find_child(root2, SAML_NS, "Assertion"),
                             DSIG, "Signature")
     si_el = pki.find_child(sig_el, DSIG, "SignedInfo")
-    sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key],
-                         input=pki.exc_c14n(si_el).encode("utf-8"),
-                         capture_output=True, check=True).stdout
+    sig = _rsa_sha256_sign(key_path, pki.exc_c14n(si_el).encode("utf-8"))
     return out.replace("__SIG__", _b64std(sig), 1)
 
 
@@ -174,6 +267,7 @@ class IdentityTestCase(unittest.TestCase):
     """Fresh database + services per test (isolation; no shared state)."""
 
     def setUp(self):
+        _ensure_p8_fixtures()
         self._encryption_env = patch.dict(os.environ, {
             "SECURITY_TOOLKIT_ENCRYPTION_ACTIVE_KEY_ID": "identity-test-key",
             "SECURITY_TOOLKIT_ENCRYPTION_KEY_identity-test-key":
@@ -871,16 +965,12 @@ class TestSaml(IdentityTestCase):
 
     def test_wrong_signing_key_rejected(self):
         prov = self._provider()
-        tmp_key = os.path.join(tempfile.gettempdir(),
-                               "p8other_%s.key" % uuid.uuid4().hex[:8])
-        subprocess.run(["openssl", "genrsa", "-out", tmp_key, "2048"],
-                       check=True, capture_output=True)
-        try:
-            with self.assertRaises(errors.ValidationError):
-                self.sso.saml_process(prov["id"], sign_saml(
-                    saml_response(), key=tmp_key))
-        finally:
-            os.unlink(tmp_key)
+        other_dir = tempfile.mkdtemp(prefix="p8other_")
+        self.addCleanup(shutil.rmtree, other_dir, ignore_errors=True)
+        tmp_key, _, _ = _write_rsa_keypair_and_cert(other_dir)
+        with self.assertRaises(errors.ValidationError):
+            self.sso.saml_process(prov["id"], sign_saml(
+                saml_response(), key=tmp_key))
 
     def test_unsigned_rejected(self):
         prov = self._provider()
@@ -1829,7 +1919,8 @@ class TestIdentityCli(unittest.TestCase):
         env = dict(os.environ, SECTOOLKIT_DB=db,
                    SECTOOLKIT_PLATFORM_DB=db,
                    SECTOOLKIT_PASSWORD="Str0ng!CliPass-77",
-                   SECTOOLKIT_DATA_DIR=tmp)
+                   SECTOOLKIT_DATA_DIR=tmp,
+                   SECTOOLKIT_RESULTS_DIR=os.path.join(tmp, "results"))
         base = [sys.executable, os.path.join(root, "main.py")]
 
         def run(*args):
@@ -1909,7 +2000,8 @@ class TestIdentityCli(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         db = os.path.join(tmp, "pw.db")
         env = dict(os.environ, SECTOOLKIT_DB=db,
-                   SECTOOLKIT_PLATFORM_DB=db, SECTOOLKIT_DATA_DIR=tmp)
+                   SECTOOLKIT_PLATFORM_DB=db, SECTOOLKIT_DATA_DIR=tmp,
+                   SECTOOLKIT_RESULTS_DIR=os.path.join(tmp, "results"))
         env.pop("SECTOOLKIT_PASSWORD", None)
         base = [sys.executable, os.path.join(root, "main.py")]
 
@@ -1946,7 +2038,8 @@ class TestIdentityCli(unittest.TestCase):
         env = dict(os.environ, SECTOOLKIT_DB=db,
                    SECTOOLKIT_PLATFORM_DB=db,
                    SECTOOLKIT_PASSWORD="Str0ng!CliPass-77",
-                   SECTOOLKIT_DATA_DIR=tmp)
+                   SECTOOLKIT_DATA_DIR=tmp,
+                   SECTOOLKIT_RESULTS_DIR=os.path.join(tmp, "results"))
         base = [sys.executable, os.path.join(root, "main.py")]
 
         def run(*args):

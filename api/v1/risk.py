@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 import redact
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
@@ -87,7 +88,7 @@ def _top_categories(services: Any, project_id: str, risk_summary: dict[str, Any]
         where.append("first_detected<=?")
         parameters.append(cutoff)
     rows = services.platform.db.query(
-        "SELECT category, severity, risk_score FROM findings WHERE "
+        "SELECT category, severity, risk_score FROM findings WHERE "  # noqa: S608 - static clause, ?-bound
         + " AND ".join(where)
         + " ORDER BY last_detected DESC, id LIMIT ?",
         tuple(parameters + [_CATEGORY_SAMPLE_MAX]),
@@ -107,7 +108,7 @@ def _top_categories(services: Any, project_id: str, risk_summary: dict[str, Any]
         entry["risk_total"] += persisted_risk
         severity = str(finding.get("severity") or "unknown")[:32]
         entry["by_severity"][severity] += 1
-    result = []
+    result: list[dict[str, Any]] = []
     for category, values in aggregates.items():
         result.append({
             "category": category,
@@ -118,7 +119,12 @@ def _top_categories(services: Any, project_id: str, risk_summary: dict[str, Any]
             ),
             "by_severity": dict(sorted(values["by_severity"].items())),
         })
-    result.sort(key=lambda item: (-item["persisted_risk_total"], item["category"].casefold()))
+    result.sort(
+        key=lambda item: (
+            -float(item["persisted_risk_total"]),
+            str(item["category"]).casefold(),
+        )
+    )
     return {
         "data": result[:limit],
         "source": "persisted_findings",

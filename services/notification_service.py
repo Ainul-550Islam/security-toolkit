@@ -9,7 +9,8 @@ have delivered anything.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from .customer_resource_service import _domain_module
 from .notifications import NotificationService as TenantNotificationFacade

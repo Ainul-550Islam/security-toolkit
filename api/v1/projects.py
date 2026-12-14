@@ -8,7 +8,6 @@ from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
 
-
 _PAGE_LIMIT = 100
 _MAX_OFFSET = 900
 

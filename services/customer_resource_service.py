@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
@@ -315,14 +316,14 @@ class CustomerResourceService:
         elif status == "revoked":
             where += " AND revoked_at<>''"
         rows = self.db.query(
-            "SELECT id, user_id, ip, user_agent, auth_method, mfa_status, "
+            "SELECT id, user_id, ip, user_agent, auth_method, mfa_status, "  # noqa: S608 - static clause, ?-bound
             "provider_id, created_at, last_seen_at, expires_at, "
             "absolute_expires_at, revoked_at, revoke_reason FROM sessions "
             "WHERE " + where + " ORDER BY last_seen_at DESC, id LIMIT ? OFFSET ?",
             tuple(params) + (limit, offset),
         )
         total_rows = self.db.query(
-            "SELECT COUNT(*) AS n FROM sessions WHERE " + where,
+            "SELECT COUNT(*) AS n FROM sessions WHERE " + where,  # noqa: S608 - static clause, ?-bound
             tuple(params),
             limit=1,
         )

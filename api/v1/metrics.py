@@ -8,7 +8,6 @@ from api.errors import ApiException, ApiProblem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
 
-
 _ACTIVE_SCAN_STATUSES = ("pending", "queued", "running", "paused", "cancelling")
 _ACTIVE_JOB_STATUSES = ("created", "queued", "running", "paused", "retry_wait", "cancelling")
 _OPEN_FINDING_STATUSES = ("open", "acknowledged", "reopened")

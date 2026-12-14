@@ -1,261 +1,143 @@
-# 🛡️ SecuToolkit — World-Class Cybersecurity Suite (Python + Rust)
+# SecuToolkit (`v0.2.0`)
 
-**Ainul-এর Selling Toolkit** — Zero-dependency, 100% tested security tool suite
-for Fiverr/Upwork. **Phases 1–12 complete**, plus **PART 01 — Enterprise
-Foundation** (§PART 01 below). Covered: platform foundation, identity/RBAC/audit,
-managed scan execution, asset intelligence + finding correlation/dedup/risk/
-evidence graph, continuous monitoring/alerts/remediation, enterprise reporting
-+ security analytics + compliance evidence, DevSecOps security gates +
-provider-neutral CI/CD integration, enterprise identity & access (TOTP MFA,
-OIDC/SAML SSO, SCIM 2.0, break-glass, session revocation), cloud/container/
-Kubernetes/IaC security, security operations + threat intelligence + EASM,
-data protection + privacy + secrets + compliance governance, and enterprise
-data federation + evidence exchange + external-integration governance.
+**SecuToolkit** is a single-node, multi-tenant security assessment, posture
+management, and governance platform written in Python 3.11+ and React 19
+(TypeScript), backed by SQLite WAL persistence, AES-256-GCM envelope
+encryption, RBAC/MFA/OIDC/SAML/SCIM identity controls, and authorization-gated
+CLI assessment tools.
 
-**1181 passing tests in the final custom run.** Exact results: `unittest`
-discovery ran 1133 module tests (OK), and `python3 tests/run_tests.py` ran 1181
-(1133 module tests + 48 runner-local integration tests, OK). The earlier 1147
-count hid 34 old tests because star imports overwrote duplicate TestCase names;
-the runner now loads modules independently. PART 01 adds 192 foundation tests.
-See §PART 01 for the breakdown and validation log details.
+* **Authoritative capability matrix:** [`docs/CLAIMS_AND_SCOPE.md`](docs/CLAIMS_AND_SCOPE.md)
+* **Active vs. passive testing policy:** [`docs/ACTIVE_TESTING_POLICY.md`](docs/ACTIVE_TESTING_POLICY.md)
+* **Deployment & backup guide:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+* **Security policy & vulnerability reporting:** [`SECURITY.md`](SECURITY.md)
+* **Third-party licences & data provenance:** [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 
-```
+---
+
+## Architecture at a Glance
+
+```text
 security-toolkit/
-├── README.md                    ← এই ফাইল
-├── main.py                      ← ⭐ এক কমান্ডে সব (unified CLI, 29 subcommands)
-├── run_audit.sh                 ← এক-ক্লিক ফুল অডিট (Rust + Python)
-├── python/
-│   ├── web_security_audit.py    ← ওয়েব অডিট → HTML রিপোর্ট + JSON
-│   ├── api_security_audit.py    ← API অডিট (OWASP API Top 10)
-│   ├── template_engine.py       ← Nucleus — Nuclei-style YAML template engine
-│   ├── spider.py                ← crawler / endpoint discovery
-│   ├── active_fuzzer.py         ← Injector — SQLi/XSS/CMDi/traversal fuzzer
-│   ├── waf_detect.py            ← WallFinder — WAF fingerprinting (30+ vendors)
-│   ├── subdomain_enum.py        ← ⭐ Part 5: SubKraken — crt.sh + DNS brute subdomain enum
-│   ├── cloud_check.py           ← ⭐ Part 5: CloudScope — S3/GCS/Azure/Redis/Mongo/ES exposure
-│   ├── dashboard.py             ← ⭐ Part 6: SecuPulse — findings web portal (multi-client)
-│   ├── workflow.py              ← ⭐ NEW Part 7: Hunter — one-command bug-bounty chain
-│                                   (subdomain→probe→takeover→crawl→templates→fuzz→report)
-│   ├── sarif_export.py          ← findings → SARIF 2.1.0 (CI/CD)
-│   ├── phishing_detector.py     ← Phishing URL detector (Levenshtein engine)
-│   ├── log_analyzer.py          ← Access-log IDS (SQLi/XSS/scanner detection)
-│   ├── cve_lookup.py            ← Real CVE lookup (CIRCL API + offline fallback)
-│   ├── cve_mini_db.json         ← Mini CVE knowledge base (20 real CVEs)
-│   ├── password_audit.py        ← Password strength auditor
-│   └── pdf_report.py            ← Pure-stdlib PDF report generator
-├── templates/                   ← 25 YAML templates (Nucleus engine)
-│   ├── misconfig/               ← git, .env, actuator, phpmyadmin, backups, server-status, swagger, graphql, dir-listing, elasticsearch
-│   ├── headers/                 ← hsts, csp, x-frame, x-content-type, referrer-policy
-│   └── cve/                     ← nginx, Apache, PHP + TeamCity CVE-2023-42793, Confluence CVE-2023-22515,
-│                                   WordPress/GitLab/Tomcat/Jenkins version ranges, Log4Shell stack-check
-│                                   (version-range matching; KEV-aware)
-├── rust/
-│   ├── port_scanner.rs          ← RapidScan: 1000 ports in 0.03s!
-│   └── dir_fuzzer.rs            ← RapidDir: concurrent directory fuzzer
-├── tests/run_tests.py           ← full regression: 757 tests (all phases)
-├── tests/test_monitoring.py     ← Phase-5 suite (110 tests)
-├── tests/test_reporting.py      ← Phase-6 suite (76 tests)
-├── tests/test_identity.py       ← Phase-8 suite (100 tests: MFA/SSO/SCIM/break-glass)
-├── tests/test_cloud_security.py ← Phase-9 suite (63 tests: cloud/container/K8s/IaC)
-├── python/cloud_security.py     ← Phase-9 core: providers, CLOUD rules, persistence
-├── python/container_security.py ← Phase-9: digest identity, CONT rules, CVE normalize
-├── python/kubernetes_security.py← Phase-9: manifest parser, K8S rules, Secret metadata-only
-├── python/iac_security.py       ← Phase-9: TF/CFN/YAML parser, IAC rules, redaction
-├── cloudsec_cmd.py              ← Phase-9 CLI surface (main.py cloudsec ...)
-├── sample_audit.html            ← ক্লায়েন্ট-রেডি ডেমো রিপোর্ট (HTML)
-└── sample_audit.pdf             ← ক্লায়েন্ট-রেডি ডেমো রিপোর্ট (PDF)
+├── core/         Typed errors, UTC clock, trace IDs, safe_join, redacting logger, version (0.2.0)
+├── config/       Fail-closed Settings (SECTOOLKIT_*) & feature flags
+├── interfaces/   Engine, StorageBackend, and SecretProvider contracts
+├── services/     Domain & infrastructure services (crypto, DB migrations, cloud/ticketing adapters)
+├── api/          Stdlib WSGI adapter, TLS/CSP/rate-limit middleware, 118 /api/v1/* routes + SPA host
+├── python/       Canonical scanner, scope, correlation, risk, job queue, monitoring, reporting,
+│                 identity (MFA/OIDC/SAML/SCIM), DevSecOps, SecOps, data governance & federation engines
+├── web/          React 19 + TypeScript + Vite SPA frontend
+├── templates/    25 custom declarative YAML security check templates
+├── rust/         Standalone single-file CLI sources (port_scanner.rs, dir_fuzzer.rs; compiled on demand)
+├── native/       Optional Rust (engine_core) & C++17 (sectoolkit_core) scaffolds (disabled by default)
+├── scripts/      Repo hygiene check, dev TLS generator, and idempotent DEMO DATA seeder
+└── tests/        End-to-end Python unittest runner (tests/run_tests.py) — verified in CI
 ```
+
+### What Works Today vs. Scaffolds / Honest Limits
+
+* **Implemented & tested today:** Versioned `/api/v1/*` multi-tenant HTTP API
+  (118 routes), React 19 SPA (`web/`), SQLite WAL persistence with versioned
+  migrations and SHA-256 hash-chained audit logs, RBAC (5 roles / 137
+  permissions), TOTP MFA, OIDC/SAML verification, SCIM 2.0 provisioning,
+  AES-256-GCM encryption (`pyca/cryptography`), SQLite job queue + worker,
+  cross-scanner finding deduplication & `risk-v1` scoring, SSRF-hardened HMAC
+  webhooks, PDF/HTML/JSON/SARIF reports, passive posture scanners, and
+  authorization-gated active CLI tools.
+* **Scaffolds / optional / not implemented:**
+  * `native/rust/crates/engine_core` and `native/cpp` are **compile/test scaffolds only** (`SECTOOLKIT_ENABLE_RUST=false`, `SECTOOLKIT_ENABLE_CPP=false`).
+  * `vault` and `kms` secret providers in `interfaces/secrets.py` are **interfaces only**; `env` and `file` work out of the box.
+  * Live AWS/Azure/GCP inventory adapters require optional SDK extras (`[cloud-aws]`, `[cloud-azure]`, `[cloud-gcp]`) and real cloud credentials.
+  * Persistence is **single-node SQLite WAL** (single writer; no PostgreSQL, Redis, Celery, or multi-replica HA).
+  * **No compliance certifications** (SOC 2, ISO 27001, PCI DSS, HIPAA, FedRAMP) are claimed.
+  * Full breakdown: [`docs/CLAIMS_AND_SCOPE.md`](docs/CLAIMS_AND_SCOPE.md).
 
 ---
 
-## 🏗️ PART 01 — Enterprise Foundation
+## 5-Minute Quickstart (Docker Compose)
 
-The foundation is a **new layer alongside the working security engine**, not a
-replacement project. `core/`, `config/`, `interfaces/`, `services/`, `api/` and
-`schemas/` remain independently testable; explicit adapters connect them to
-existing domain logic, and the legacy modules are hardened where the new API
-and product workflows require it.
-
-```
-security-toolkit/
-├── core/           clock (UTC, injectable), paths (escape-safe), ids,
-│                errors, result (Ok/Err), constants, version, runtime
-├── config/         settings (validating, fail-closed), logging (redacting
-│                filter), feature_flags
-├── interfaces/     telemetry, engine, secrets, scanner, storage, policy
-│                — Protocol contracts only
-├── services/       engine/health/capability registries, AES-GCM crypto and
-│                key management, database/migrations, cloud and integration
-│                boundaries (provider availability is explicit)
-├── api/            bounded WSGI HTTP adapter, middleware, auth, OpenAPI,
-│                tenant-scoped `/api/v1` customer and platform-admin routes
-├── schemas/        event / finding / health JSON Schemas (draft 2020-12)
-├── native/rust/    engine_core — zero deps, #![forbid(unsafe_code)]
-├── native/cpp/     security_engine — C++17, RAII, hardened flags
-├── web/            React + TypeScript + Vite customer app (`web/README.md`)
-└── infra/          deployment documentation; no provisioned cloud services
-```
-
-### Properties the foundation guarantees
-
-| Guarantee | Where | How it is enforced |
-|---|---|---|
-| Clock is UTC-aware and injectable | `core/clock.py` | naive datetimes are rejected; expiry uses UTC epoch — never `time.mktime()`, which is local-time and would shift every expiry by the host offset |
-| Config fails closed | `config/settings.py` | defaults bind `127.0.0.1`, require auth + TLS, `debug=False`; production **refuses** `debug`, disabled auth, disabled TLS or a `0.0.0.0` bind |
-| Unset ≠ empty ≠ invalid | `config/settings.py` | three distinct error codes instead of one falsy check |
-| Secrets never reach a log | `config/logging.py` | redaction is a `logging.Filter` on the handler, so it scrubs every record regardless of call site; by key name *and* by value shape (Authorization, bearer, cookies, passwords, API keys, private keys, webhook secrets) |
-| No home-grown cryptography | `services/crypto.py` | secret encryption uses pyca/cryptography AES-256-GCM with versioned ciphertext, key IDs, random nonces and required associated data |
-| Path safety | `core/paths.py` | rejects `..`, absolute components, drive-qualified paths and control characters; resolves symlinks *before* the containment check |
-| Engines are never faked | `services/engine_registry.py` | Rust/C++ engines are declared but register as `unavailable` **with a reason**; `execute()` raises instead of returning an empty result; the registry empty state is `unknown`, not `healthy` |
-| Health never leaks | `services/health_service.py` | liveness ignores dependencies, readiness consults them and fails closed; probes report the exception **type** only |
-| Policy is deny-by-default | `interfaces/policy.py` | absence of a rule is a denial, and an `allow` requires a recorded reason |
-| Schemas are versioned | `schemas/` | closed enums, UTC-only timestamps, `schema_version` pinned to `1` and checked against the Rust **and** C++ declarations |
-| Dependencies are justified | `requirements.txt` | exact pins for `cryptography==50.0.2` and its transitive `cffi==2.1.0` / `pycparser==3.0`; `requirements-dev.txt` holds mypy + ruff |
-
-### The `platform` collision (PART 01's mandatory first fix)
-
-`python/platform.py` shadowed the standard-library `platform` module for every
-process that put `python/` on `sys.path` — which every CLI entrypoint does — so
-`platform.system()` raised `AttributeError`. It is renamed to
-`python/platform_service.py`, all 26 import sites across 17 files were
-rewritten, and the old path was **deleted rather than left as a shim**,
-because a module at that path recreates the exact bug. Regression tests assert
-that `import platform` now resolves to the standard library, that no project
-symbol leaks into it, and that both modules are usable in one process.
-
-### PART 01 baseline validation — historical
-
-The commands/counts in this block document the original foundation-only pass;
-current productization verification is recorded below.
+Requires Docker Engine 24+, Docker Compose v2, and `openssl`.
 
 ```bash
-python3 -m compileall .                                   # exit 0
-python3 -m unittest discover -s tests -p 'test_*.py' -v  # 1133 tests · OK, exit 0
-python3 tests/run_tests.py                                # 1181 tests · OK, exit 0
-python3 -m mypy --config-file pyproject.toml core config interfaces services api
-                                                          # Success: no issues found in 28 source files
-python3 -m ruff check core config interfaces services api schemas native
-                                                          # All checks passed!
-cargo check  --manifest-path native/rust/Cargo.toml       # clean
-cargo test   --manifest-path native/rust/Cargo.toml       # 20 passed; 0 failed
-cmake -S native/cpp -B native/cpp/build && cmake --build native/cpp/build
-./native/cpp/build/security_engine_tests                  # 42/42 checks passed, exit 0
+# 1. Optional environment overrides (never committed)
+cp .env.example .env
+
+# 2. Generate dev-only self-signed TLS certs into ./.dev-certs/ (gitignored)
+sh scripts/gen_dev_tls.sh
+
+# 3. Build the multi-stage web+API image and start Caddy TLS proxy + API
+docker compose up --build -d
+
+# 4. Verify liveness & readiness over HTTPS
+curl -k https://127.0.0.1:8443/api/v1/livez
+curl -k https://127.0.0.1:8443/api/v1/readyz
+
+# 5. (Optional) Seed labeled evaluation DEMO DATA (refused if SECTOOLKIT_ENV=production)
+docker compose exec -e SECTOOLKIT_ENV=development api python scripts/seed_demo.py
 ```
 
-The foundation packages are lint- and type-clean under the strict settings in
-`pyproject.toml`. Two rules are suppressed **in place, with a reason**: `S105`
-on `secret_provider = "env"` (a provider *name*, not a credential) and `S104`
-on the all-interface literal inside the guard that *rejects* all-interface
-binding. Suppressing the guard's own literal is correct; weakening the guard
-would not be.
-
-Legacy code is **not** yet lint-clean: `python3 -m ruff check .` reports 880
-findings across `python/`, `main.py` and the older test modules (mostly
-`typing`→`collections.abc` migrations and unused imports). The final custom test
-run also emitted 46 `ResourceWarning` instances for unclosed resources in
-legacy/test paths; none failed the suite. These are tracked as known debt, not
-hidden or silently fixed in PART 01.
-
-New foundation test modules (192 tests, all passing):
-`test_foundation_runtime.py` (33), `test_configuration.py` (36),
-`test_engine_registry.py` (38), `test_schemas.py` (46),
-`test_security_baseline.py` (39).
-
-The custom test runner loads each module independently so repeated `TestCase`
-names cannot hide tests. `unittest discover` reports 1133 module tests; the
-custom runner adds 48 integration cases defined in `tests/run_tests.py` for a
-final 1181.
-
-**Legacy dashboard hardening:** `main.py dashboard` and direct
-`python/dashboard.py` bind to loopback by default and refuse non-loopback binds
-without `--token`. Query-string credentials are rejected by default because
-URLs can leak through history, logs, and referrers. `--allow-legacy-query-token`
-is a temporary, explicit compatibility escape hatch and prints a warning. The
-stdlib dashboard does not terminate TLS; use a trusted TLS proxy for remote
-access. Its read-only panels remain separate from the customer `/api/v1` API.
-
-### Current productization scope and limits
-
-* `web/` now contains the React/TypeScript customer app; `infra/` remains
-  documentation-only. No deployment environment or cloud account is created
-  by this code change.
-* The AWS/Azure/GCP adapters make bounded, read-only provider calls when their
-  optional SDKs and valid credentials are available. Provider results were
-  tested with local SDK doubles; no live cloud account was contacted.
-* Jira/ticketing and notification adapters fail closed when their credential
-  resolver/provider is not configured. No live provider success is claimed.
-* Rust/C++ engines are still declared as unavailable unless built and
-  registered; the productization does not invent engine results.
-* No certifications, compliance claims, or external penetration-test results
-  are asserted. `SECURITY.md` remains explicit about those limits.
-
-### Current productization verification — 2026-10-03
-
-* `python3 -m compileall -q api core config interfaces services python tests` —
-  passed.
-* `python3 tests/run_tests.py` — **1,279 tests ran; 0 failures, 0 errors**
-  in 498.504 seconds. The suite emits non-fatal `ResourceWarning`s for some
-  test/legacy resources.
-* Targeted groups also passed: API resources (13), product integrations (8),
-  dashboard/security (106), cloud adapters (8), crypto (6), database
-  migrations (5), and identity refresh (5).
-* `cd web && npm ci --no-audit --no-fund` — installed the locked dependencies;
-  `npm run typecheck`, `npm run lint`, `npm test` (**6 passed**), and
-  `npm run build` all passed.
-* `cd web && npm audit --audit-level=high` — **0 vulnerabilities reported**.
-
-No browser-based visual test or live AWS/Azure/GCP/Jira/provider call was run.
-The dev preview is a frontend preview; API-backed workflows require a running
-API configured with appropriate credentials and keys.
+Open `https://127.0.0.1:8443/` in your browser. See
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for replacing `.dev-certs` with CA
+certificates, SQLite online backups, and key rotation.
 
 ---
 
-## 🚀 কুইক স্টার্ট
+## Local Developer Setup & Verification
 
 ```bash
-# এক কমান্ডে সব (demo server বানিয়ে ফুল অডিট):
-python3 main.py demo
-
-# আসল টার্গেটে ফুল পাইপলাইন (ports + web + api + PDF + SARIF):
-python3 main.py audit https://example.com
-
-# আলাদা আলাদা টুল:
-python3 main.py web https://example.com          # web audit → HTML+JSON
-python3 main.py api https://api.example.com      # API audit (OWASP API Top 10)
-python3 main.py scan https://example.com --sarif out.sarif   # Nuclei-style template scan
-python3 main.py spider https://example.com --depth 2        # crawl + endpoint discovery
-python3 main.py active https://example.com/item?id=1 --type sqli --skip-timebased  # active SQLi/XSS fuzz (AUTHORIZED ONLY)
-python3 main.py waf https://example.com          # WAF fingerprinting
-python3 main.py subdomain example.com --resolve  # ⭐ Part 5: crt.sh + DNS brute (OSINT, passive!)
-python3 main.py cloud --bucket mycompany-assets  # ⭐ Part 5: S3/GCS bucket exposure check
-python3 main.py cloud --service 203.0.113.5      # ⭐ Part 5: Redis/Mongo/ES/Memcached port check
-python3 main.py dashboard --root results --host 127.0.0.1  # loopback is the default
-export SECURITY_TOOLKIT_DASHBOARD_TOKEN='replace-with-a-long-random-token'
-python3 main.py dashboard --root results --host 0.0.0.0  # remote bind requires a token; put it behind trusted TLS
-python3 main.py hunt example.com --client acme   # ⭐ Part 7: FULL chain — subdomain→probe→takeover→crawl→templates (passive)
-python3 main.py hunt example.com --active --client acme   # ⭐ Part 7: + directed fuzzing on found params (AUTHORIZED ONLY)
-python3 main.py hunt example.com --hosts www.example.com,api.example.com   # ⭐ Part 7: skip recon, target specific hosts
-python3 main.py sarif --json scan_results.json   # findings JSON → SARIF (GitHub Code Scanning)
-python3 main.py ports example.com --top 100      # Rust port scan
-python3 main.py fuzz https://example.com         # Rust dir fuzzer
-python3 main.py phishing --url "https://paypa1-verify.tk/login"
-python3 main.py cve --product nginx              # real internet CVE lookup
-python3 main.py logs --log access.log            # IDS on web logs
-python3 main.py passwd --password "P@ssw0rd123"
-python3 main.py report --json results.json       # JSON → PDF
-
-# টেস্ট:
-python3 tests/run_tests.py
+make install      # pip install -r requirements.txt -r requirements-dev.txt (+ npm ci in web/)
+make lint         # repo hygiene + compileall + strict ruff (+ web eslint)
+make typecheck    # strict mypy on core/config/interfaces/services/api (+ web tsc)
+make test-fast    # fast smoke suite (foundation, config, API, packaging, active gating, claims)
+make test         # full end-to-end suite via python3 tests/run_tests.py
 ```
 
-**Rust binary কম্পাইল (একবার):**
-```bash
-rustc -O rust/port_scanner.rs -o rust/port_scanner
-rustc -O rust/dir_fuzzer.rs -o rust/dir_fuzzer
-```
-(প্রথমবার `main.py` চালালে অটো-কম্পাইলও হয়ে যায়)
+Live test execution across Python 3.11, Node 20, Rust, C++, and Docker runs on
+every push and pull request in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+Legacy `python/` lint debt is tracked transparently via `make ruff-legacy`
+rather than hidden behind suppressed rules.
 
 ---
+
+## CLI Usage: Passive vs. Authorization-Gated Active Commands
+
+Passive commands run read-only or offline checks:
+
+```bash
+python3 main.py web https://example.com
+python3 main.py api https://api.example.com
+python3 main.py scan https://example.com --sarif out.sarif
+python3 main.py waf https://example.com
+python3 main.py subdomain example.com                 # passive crt.sh CT lookup
+python3 main.py passwd --password "Example-Passphrase-99!"
+python3 main.py logs --log access.log
+```
+
+Active commands (`active`, `hunt --active`, `fuzz`, `ports`,
+`subdomain --resolve` / `--brute`, and `audit`) are **refused by default** unless
+you pass `--authorized-by` and an explicit `python/scope.py` allow/deny policy
+file, and every invocation writes a hash-chained SQLite audit event:
+
+```bash
+printf '{"allow": ["127.0.0.1", "staging.example.com"], "deny": ["prod.example.com"]}\n' > scope.json
+
+python3 main.py active "http://127.0.0.1:8080/item?id=1" \
+  --authorized-by "Jane Doe / ENG-2026-041" \
+  --scope-file ./scope.json
+```
+
+See [`docs/ACTIVE_TESTING_POLICY.md`](docs/ACTIVE_TESTING_POLICY.md) before
+running any active command.
+
+---
+
+## Detailed phase docs
+
+The sections below preserve the historical phase-by-phase engineering notes
+(Phases 1–12 and standalone CLI modules) in Bengali and English for module-level
+reference. Where historical notes differ from top-level packaging or CLI
+gating, [`docs/CLAIMS_AND_SCOPE.md`](docs/CLAIMS_AND_SCOPE.md) and
+[`docs/ACTIVE_TESTING_POLICY.md`](docs/ACTIVE_TESTING_POLICY.md) govern.
+
 
 ## 🧪 Part 2 — নতুন মডিউল (সব লাইভ টেস্টেড)
 
@@ -307,7 +189,7 @@ python3 main.py platform audit                                    # সব অ�
 
 **টেস্ট:**
 ```bash
-python3 tests/run_tests.py        # 210 tests — সব GREEN
+python3 tests/run_tests.py        # full regression suite (see .github/workflows/ci.yml)
 python3 tests/test_foundation.py  # Phase-1 suite: 64 tests
 python3 tests/test_security.py    # Phase-2 suite: 98 tests
 ```
@@ -341,7 +223,7 @@ atomicity, migration idempotency।
 
 **টেস্ট:**
 ```bash
-python3 tests/run_tests.py        # 282 tests (48 original + 64 Phase-1 + 98 Phase-2 + 72 Phase-3) — সব GREEN
+python3 tests/run_tests.py        # full regression suite (see .github/workflows/ci.yml)
 ```
 
 ---
@@ -428,7 +310,7 @@ zombie নেই)। Stage `cancelled` চিহ্নিত হয়, scan `ca
   (+ command-injection regression tests)
 - Output bounded (stdout 1 MiB / stderr 200 KiB / JSON 4 MiB), truncation flagged,
   JSON কখনো silent-corrupt হয় না; timeout-এ controlled terminate
-- **Rust scanners** preserved: `rust/port_scanner` + `rust/dir_fuzzer` safe adapter
+- **Rust scanners** preserved: `rust/port_scanner.rs` + `rust/dir_fuzzer.rs` safe adapter
   দিয়ে চলে (validate scope → argv → bounded capture → normalize → persist)
 - **Idempotency**: deterministic finding fingerprints + `INSERT OR IGNORE` assets ⇒
   stage retry/crash-recovery-তে findings duplicate হয় না
@@ -668,12 +550,7 @@ Read-only, org-filtered, redacted, token-gated: `GET /api/intel`,
   readback, stable fingerprints), security (secrets never in
   evidence/observations, BOLA, manager-only criticality, bounded queries),
   integration (register-scanner-result intelifies, garbage fail-soft).
-- **Full suite (Phases 0–4): 349 tests OK** (`python3 tests/run_tests.py`) —
-  zero removals/weakening; the only warnings are 27 pre-existing
-  `ResourceWarning`s from Phase-2 HTTP fuzz sockets (unclosed test socket,
-  benign, unchanged). Phase-5 adds `tests/test_monitoring.py` (110 tests),
-  Phase-6 adds `tests/test_reporting.py` (76 tests) → **535 total** (see
-  Phase-6 §Tests).
+- **Full suite:** run `python3 tests/run_tests.py` (live test counts are verified in `.github/workflows/ci.yml`).
 - Security: tenant isolation on every phase-4 query, fail-closed RBAC,
   centralized redaction (now also covering bare `session`/`cookie`/
   `set-cookie` assignment keys), secrets never land in findings/evidence/
@@ -851,11 +728,7 @@ same change is a no-op. Secrets never appear in event state.
   success+failure/reopen/audit, scheduler grid/idempotency/concurrency/
   fail-closed revalidation, health, retention, RBAC/tenant/forged IDs,
   dashboard snapshot, no-eval, malformed-input regressions).
-- **Full suite: `python3 -W default tests/run_tests.py` → 349 tests OK**
-  (unchanged, no removals/weakening) **+ Phase-5 suite → 110 tests OK
-  + Phase-6 suite (`tests/test_reporting.py`) → 76 tests OK = 535 total**
-  (`python3 tests/test_reporting.py` runs the Phase-6 suite alone, and
-  `python3 -m unittest tests.test_monitoring` the Phase-5 suite).
+- **Full suite:** run `python3 tests/run_tests.py` (see `.github/workflows/ci.yml` for live CI execution; individual suites also run via `python3 -m unittest tests.<module>`).
 - Security regression coverage: SQLi-shaped inputs, secret leakage,
   SSRF denylist, malformed conditions, cross-tenant/forged IDs, duplicate
   dispatch, race/idempotency, failure injection — all fail-closed.
@@ -980,11 +853,7 @@ bounds (SQLi-shaped values never execute), snapshot determinism + canonical
 hash, evidence mapping/provenance/immutability + hash-chain survival,
 retention (audit never touched), export-path security, CLI behaviors, and
 performance (100 assets / 500 findings / 1000 events, single-digit seconds
-on SQLite). **Full regression: 349 (Phases 0–4) + 110 (Phase 5) + 76
-(Phase 6) = 535 tests OK**; Phase-7 adds `tests/test_devsecops.py`
-  (93 tests) → **628 total**; Phase-8 adds `tests/test_identity.py`
-  (100 tests) → **694 total**; Phase-9 adds `tests/test_cloud_security.py`
-  (63 tests) — combined `tests/run_tests.py` now reports **757 tests OK**.
+on SQLite). Run `python3 tests/run_tests.py` or see `.github/workflows/ci.yml` for the full regression suite.
 
 ### Honest limits (Phase 6)
 
@@ -1120,10 +989,7 @@ cannot read/run/export Org B gate/run/result; forged IDs no existence leak),
 RBAC matrix + audited denials, concurrency (duplicate CI submissions + parallel
 evaluations → single row, single audit), failure injection, and scale:
 **100 assets / 500 findings / 1000 events + 100 CI runs + 50 evaluations in
-~3s** on SQLite (no N+1)। **Full regression: 349 + 110 + 76 + 93 = 628 tests OK**;
-Phase-8 adds `tests/test_identity.py` (100 tests) → **694 tests**; Phase-9
-adds `tests/test_cloud_security.py` (63 tests) → combined `tests/run_tests.py`
-**757 tests OK** (Phase-8/9 §Tests)।
+~3s** on SQLite (no N+1)। **Full regression:** `python3 tests/run_tests.py` (live CI verification in `.github/workflows/ci.yml`)।
 
 ### Honest limits (Phase 7)
 
@@ -1311,11 +1177,7 @@ unsigned/wrong-key tokens, forged tenant IDs (no existence leak), concurrent
 group patch, duplicate CI-না — duplicate SCIM submissions, bulk JIT 150,
 session scale 4×10, SAML attribute scale, 200/60 SCIM + 30/300 SSO callback
 rate limits, break-glass token/expiry/revocation/secrets-in-views.
-**Full regression: `python3 tests/run_tests.py` → 757 tests OK**
-(Phase-9 adds `tests/test_cloud_security.py`: 63 tests → 694 + 63 = **757**).
-(foundation 64 + security 86 + orchestration 74 + intelligence 65 +
-monitoring 107 + reporting 57 + devsecops 93 + **identity 100** + 48
-original-Part suites = 694) — Phase-7-এর 628 থেকে +66।
+**Full regression:** `python3 tests/run_tests.py` (see `.github/workflows/ci.yml` for live counts)।
 
 ### Phase-8 additions in this pass
 
@@ -1409,8 +1271,7 @@ original-Part suites = 694) — Phase-7-এর 628 থেকে +66।
 
 ## ⚖️ আইনি নোট
 1. শুধু অনুমোদিত টার্গেট (নিজের সাইট/ল্যাব/লিখিত পারমিশন)।
-2. Gig-এ "hacking" লিখো না — "Security Audit / Vulnerability Assessment / Hardening"।
-3. টুলগুলো defensive/audit — Fiverr ToS-সম্মত।
+2. অ্যাক্টিভ টেস্টিং চালানোর আগে `--authorized-by` এবং স্পষ্ট `scope.json` নীতি আবশ্যক (`docs/ACTIVE_TESTING_POLICY.md`)।
 4. `cve_lookup.py` তৃতীয় পক্ষের ফ্রি API (CIRCL) ব্যবহার করে — rate limits মেনে চলা হয়।
 
 ---
@@ -1539,8 +1400,7 @@ Every command honors `--db` and `--as TOKEN` (RBAC + tenant isolation).
   permission-denied / missing project / missing account), **§50 scale**
   (60 files → 420 resources; 5,000 packages bounded; deterministic
   fingerprints across reruns).
-- **Full regression:** `python3 tests/run_tests.py` → **757 tests OK**
-  (694 Phase-1–8 + 63 Phase-9), 0 failures/errors, 258.5s.
+- **Full regression:** `python3 tests/run_tests.py` (see `.github/workflows/ci.yml` for live CI execution).
 - Solo suites (this run): monitoring 110, reporting 76, devsecops 93,
   identity 100, cloud-security 60 — all OK.
 
@@ -1618,8 +1478,7 @@ python3 main.py security --as TOKEN ti add --org O --value a.b --type domain   #
   (build/list/members/determinism), cases (lifecycle/links/events), event
   enrichment, dashboard panel (snapshot/api/escaping), reporting
   integration, RBAC matrix.
-- **Full regression:** `python3 tests/run_tests.py` → **955 tests OK**
-  (848 Phase-1–11 + 107 Phase-12), 0 failures/errors, 400.3s.
+- **Full regression:** `python3 tests/run_tests.py` (see `.github/workflows/ci.yml` for live CI execution).
 - Phase-11 solo suite: `python3 tests/test_data_governance.py` → **50 tests OK**.
 - Phase-12 solo suite: `python3 -m unittest test_federation` → **107 tests OK**.
 - Solo suites (this run): intelligence 65, monitoring 110, reporting 76,
@@ -1787,8 +1646,7 @@ PRIVACY/RETENTION সব পুনঃব্যবহার হয়। কো�
   idempotency + concurrency race, bulk ops (worker + sync), RBAC (5 roles),
   tenant isolation, integration boundary, audit chain verify, dashboard/API,
   Phase 4–11 reuse, failure injection, CLI subprocess smoke (RBAC gates সহ)।
-- **Full regression:** `python3 tests/run_tests.py` → **955 tests OK**
-  (848 Phase-1–11 + 107 Phase-12), 0 failures/errors, 400.3s।
+- **Full regression:** `python3 tests/run_tests.py` (see `.github/workflows/ci.yml` for live CI execution)।
 
 ### Honest limits (Phase 12)
 - কোনো PKI/trust-anchor infra নেই — `externally_signed` শুধু reference,
@@ -1801,25 +1659,6 @@ PRIVACY/RETENTION সব পুনঃব্যবহার হয়। কো�
   241-object package end-to-end, 30 concurrent bulk jobs) — spec-এর
   literal 10k/500k/100 figures-এর জন্য একই hard caps (5000 objects,
   32 MiB, 200/page keyset paging) boundary-তে directly asserted।
-- কোনো legal/compliance certification দাবি নেই।
-
----
-
-## 💰 বিক্রির গিগ প্ল্যান (আপডেটেড)
-
-**Gig 1 — "I will audit your website & API security (OWASP Top 10 + report)"**
-$75 (1 URL+HTML) / $150 (HTML+PDF+fix guide) / $300 (web+API+30-day support)
-
-**Gig 2 — "I will build a custom security scanner / cybersecurity project"** $199–$499
-(তোমার full suite-এর sub-set — Django/React/CLI, source code সহ)
-
-**Gig 3 — "I will detect & fix website hacking attempts (log IDS + hardening)"** $100–$300
-
-**Gig 4 — "I will find CVEs for your server software"** (cve_lookup + manual) $50–$150
-
-> মাঝারি টার্গেট মাস ১–২ এর মধ্যে **$200–$600**; টেমপ্লেট ইঞ্জিন সহ Part 3 শেষে **$500+ /প্রজেক্ট**।
-
----
 
 ## 🛣️ রোডম্যাপ (Part 3+ — "World #1" দিকে)
 
@@ -1829,13 +1668,7 @@ $75 (1 URL+HTML) / $150 (HTML+PDF+fix guide) / $300 (web+API+30-day support)
 - [x] **Part 6 (কমপ্লিট ✅):** SecuPulse findings portal — zero-dependency stdlib web UI (no Django/pip needed): overview dashboard + SVG severity donut, per-client (multi-tenant) workspaces, findings explorer (search/filter/expandable evidence+fix), **remediation status tracking** (open → in-progress → mitigated → verified, persisted), REST API, token auth for client-facing mode, JSON export. লাইভ টেস্টেড: 4 real scans (8 Critical SQLi + cloud + subdomain + WAF) → portal renders, API 200, auth 401/200।
 - [x] **Part 7 (কমপ্লিট ✅):** Hunter — ৭-স্টেজ এক-কমান্ড bug-bounty chain: **Stage 1** SubKraken recon (crt.sh) → **Stage 2** live-host probing (status/title/server/tech) + **subdomain takeover detection** (নিজস্ব stdlib DNS-CNAME resolver; 20টি service fingerprint — can-i-take-over-xyz Aug-2026 markers) → **Stage 3** WallFinder WAF → **Stage 4** SecuSpider crawl (endpoints + param URLs) → **Stage 5** 25টি Nucleus template → **Stage 6** Injector fuzzing (opt-in `--active`) → **Stage 7** unified dashboard-ready JSON (+SARIF)। লাইভ টেস্টেড: `hunt example.com` → 2 live hosts + Cloudflare WAF + 5 template findings (35.8s)। SecuPulse এখন **live-updating** — নতুন scan পোর্টালে auto-appear।
 
-সব Part শেষ — **মোট ১৯টি সাবকমান্ড, ২১টি মডিউল** (স্ট্যান্ডঅ্যালোন টুলস; এই
-part-গুলোতে ৪৮/৪৮ টেস্ট)। এর উপরে এসেছে প্ল্যাটফর্ম ফেজ 1–12 (নিচের Phase 1–12
-সেকশন) — সম্পূর্ণ স্যুট এখন **955/955 টেস্ট OK** (`tests/run_tests.py`: ৪৮ Part
-suite + foundation 64 + security 86 + orchestration 74 + intelligence 65 +
-monitoring 110 + reporting 76 + devsecops 93 + `test_identity.py` 100 +
-`test_cloud_security.py` 63 + `test_security_operations.py` 41 +
-`test_data_governance.py` 50 + `test_federation.py` 107)।
+সব Part এবং Phase 1–12 প্ল্যাটফর্ম মডিউল একত্রে `python3 tests/run_tests.py` এবং `.github/workflows/ci.yml`-এর মাধ্যমে যাচাই করা হয়।
 
 > ⚠️ সৎ কথা: "40MB source code" নিজে লক্ষ্য না — `nuclei` মাত্র ~10MB binary,
 > কিন্তু 11,000+ টেমপ্লেট। **কোডের পরিমাণ নয়, কভারেজ + পারফরম্যান্সই "World #1"**

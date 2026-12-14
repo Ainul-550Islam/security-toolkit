@@ -11,9 +11,8 @@ from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
 
-
-_ADMIN_TOKEN_ENV = "SECURITY_TOOLKIT_PLATFORM_ADMIN_TOKEN"
-_ADMIN_TOKEN_HEADER = "x-platform-admin-token"
+_ADMIN_TOKEN_ENV = "SECURITY_TOOLKIT_PLATFORM_ADMIN_TOKEN"  # noqa: S105 - env var name
+_ADMIN_TOKEN_HEADER = "x-platform-admin-token"  # noqa: S105 - header name
 _ADMIN_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,512}$")
 _SAFE_LABEL_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,96}$")
 def _authorize_operator(request: HttpRequest) -> None:
@@ -145,12 +144,12 @@ def register(router: ApiRouter) -> None:
         where = " WHERE status=?" if status else ""
         parameters: tuple[Any, ...] = (status,) if status else ()
         count_rows = services.platform.db.query(
-            "SELECT COUNT(*) AS count FROM jobs" + where,
+            "SELECT COUNT(*) AS count FROM jobs" + where,  # noqa: S608 - static clause, ?-bound
             parameters,
             limit=1,
         )
         rows = services.platform.db.query(
-            "SELECT id, org_id, project_id, scan_id, job_type, profile, status, "
+            "SELECT id, org_id, project_id, scan_id, job_type, profile, status, "  # noqa: S608 - static clause, ?-bound
             "attempt, max_attempts, created_at, queued_at, started_at, "
             "finished_at, error_code FROM jobs" + where
             + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
@@ -179,37 +178,39 @@ def register(router: ApiRouter) -> None:
             "GROUP BY status, health_state",
             limit=100,
         )
-        summary = {
-            "total": 0,
-            "enabled": 0,
+        health_states: dict[str, int] = {
+            "unchecked": 0,
+            "healthy": 0,
+            "degraded": 0,
+            "misconfigured": 0,
             "disabled": 0,
-            "health_states": {
-                "unchecked": 0,
-                "healthy": 0,
-                "degraded": 0,
-                "misconfigured": 0,
-                "disabled": 0,
-                "rate_limited": 0,
-                "unreachable": 0,
-                "unsupported": 0,
-                "unknown": 0,
-            },
+            "rate_limited": 0,
+            "unreachable": 0,
+            "unsupported": 0,
+            "unknown": 0,
         }
-        known_statuses = {"enabled", "disabled"}
+        total_count = 0
+        status_counts: dict[str, int] = {"enabled": 0, "disabled": 0}
         for row in rows:
             count = max(0, int(row.get("count", 0) or 0))
-            summary["total"] += count
+            total_count += count
             status = str(row.get("status", "") or "")
-            if status in known_statuses:
-                summary[status] += count
+            if status in status_counts:
+                status_counts[status] += count
             health_state = str(row.get("health_state", "") or "")
             if not health_state:
                 target_state = "unchecked"
-            elif health_state in summary["health_states"]:
+            elif health_state in health_states:
                 target_state = health_state
             else:
                 target_state = "unknown"
-            summary["health_states"][target_state] += count
+            health_states[target_state] += count
+        summary: dict[str, Any] = {
+            "total": total_count,
+            "enabled": status_counts["enabled"],
+            "disabled": status_counts["disabled"],
+            "health_states": health_states,
+        }
         return HttpResponse(200, {"data": summary})
 
     def retry_platform_job(request: HttpRequest, params: dict[str, str]) -> HttpResponse:
@@ -245,11 +246,6 @@ def register(router: ApiRouter) -> None:
         )
         return HttpResponse(200, {"data": {"reclaimed": max(0, reclaimed)}})
 
-    shared = {
-        "auth_required": False,
-        "security_scheme": "platformAdminKey",
-        "tags": ("platform-admin",),
-    }
     routes = (
         RouteSpec(
             path="/api/v1/admin/health",
@@ -259,7 +255,9 @@ def register(router: ApiRouter) -> None:
             summary="Read operator-only health diagnostics",
             response_schema={"type": "object"},
             responses={"200": "Safe platform health report", "503": "Operator key is not configured"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
         RouteSpec(
             path="/api/v1/admin/features",
@@ -269,7 +267,9 @@ def register(router: ApiRouter) -> None:
             summary="Read resolved platform capabilities and feature availability",
             response_schema={"type": "object"},
             responses={"200": "Platform capability summary", "503": "Operator key is not configured"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
         RouteSpec(
             path="/api/v1/admin/jobs",
@@ -279,7 +279,9 @@ def register(router: ApiRouter) -> None:
             summary="List bounded cross-tenant job metadata without payloads or raw errors",
             response_schema={"type": "object"},
             responses={"200": "Safe platform job metadata", "503": "Operator key is not configured"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
         RouteSpec(
             path="/api/v1/admin/integration-diagnostics",
@@ -289,7 +291,9 @@ def register(router: ApiRouter) -> None:
             summary="Read aggregate integration health counts without tenant details or credentials",
             response_schema={"type": "object"},
             responses={"200": "Aggregate integration diagnostics", "503": "Service unavailable"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
         RouteSpec(
             path="/api/v1/admin/jobs/{job_id}/retry",
@@ -300,7 +304,9 @@ def register(router: ApiRouter) -> None:
             request_schema={"type": "object", "additionalProperties": False},
             response_schema={"type": "object"},
             responses={"202": "Retry queued", "503": "Operator key or job service unavailable"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
         RouteSpec(
             path="/api/v1/admin/maintenance/jobs/sweep-stale",
@@ -311,7 +317,9 @@ def register(router: ApiRouter) -> None:
             request_schema={"type": "object", "additionalProperties": False},
             response_schema={"type": "object"},
             responses={"200": "Stale jobs processed", "503": "Operator key or job service unavailable"},
-            **shared,
+            auth_required=False,
+            security_scheme="platformAdminKey",
+            tags=("platform-admin",),
         ),
     )
     for route in routes:

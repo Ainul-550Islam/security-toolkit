@@ -8,6 +8,7 @@ for asynchronous customer report requests.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -79,9 +80,9 @@ class ReportService:
             raise errors.ValidationError("report page offset is outside the allowed range")
         if report_type and report_type not in models.REPORT_TYPES:
             raise errors.ValidationError("report type is not supported")
-        return self.engine.list_runs(
+        return dict(self.engine.list_runs(
             project_id, limit=limit, offset=offset, report_type=report_type
-        )
+        ))
 
     def get_report(self, org_id: str, report_id: str, *, with_payload: bool = False) -> dict[str, Any]:
         return self._report(org_id, report_id, with_payload=with_payload)
@@ -91,7 +92,7 @@ class ReportService:
         normalized = str(fmt or "").strip().lower()
         if normalized not in _SUPPORTED_FORMATS:
             raise errors.ValidationError("report export format is not supported")
-        return self.engine.export(report_id, normalized, actor=actor)
+        return bytes(self.engine.export(report_id, normalized, actor=actor))
 
     def create_snapshot(
         self,
@@ -120,7 +121,7 @@ class ReportService:
         metadata = snapshot.get("metadata", {}) if isinstance(snapshot, dict) else {}
         if str(metadata.get("org_id", "")) != org_id or str(metadata.get("project_id", "")) != project_id:
             raise errors.PersistenceError("report snapshot ownership mismatch")
-        return snapshot
+        return dict(snapshot)
 
     def store_snapshot(
         self,
@@ -142,7 +143,7 @@ class ReportService:
         )
         if str(run.get("org_id", "")) != org_id or str(run.get("project_id", "")) != project_id:
             raise errors.PersistenceError("stored report ownership mismatch")
-        return run
+        return dict(run)
 
     def retention_sweep(
         self,
@@ -155,7 +156,7 @@ class ReportService:
         self._project(org_id, project_id)
         if type(days) is not int or not 1 <= days <= 3650:
             raise errors.ValidationError("report retention days are outside the allowed range")
-        return self.engine.retention_sweep(days=days, now=now, project_id=project_id)
+        return dict(self.engine.retention_sweep(days=days, now=now, project_id=project_id))
 
     def generate_async(
         self,
@@ -171,7 +172,7 @@ class ReportService:
         request_body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Claim an idempotency key and hand off report work to the worker."""
-        project = self._project(org_id, project_id)
+        self._project(org_id, project_id)
         if self.jobs is None or self.scans is None:
             raise errors.ConfigurationError("asynchronous report service is unavailable")
         if report_type not in models.REPORT_TYPES:
@@ -242,7 +243,7 @@ class ReportService:
             try:
                 self.idempotency.fail(claim)
             except Exception:
-                pass
+                logging.getLogger(__name__).debug("Failed to release report idempotency claim")
             if scan is not None:
                 try:
                     current = self.platform.scan_get(scan.id)
@@ -254,7 +255,7 @@ class ReportService:
                         )
                         self.platform.scan_transition(scan.id, "failed")
                 except Exception:
-                    pass
+                    logging.getLogger(__name__).debug("Failed to mark aborted report scan failed")
             raise
         return {
             "replayed": False,

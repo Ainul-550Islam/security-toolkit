@@ -1,0 +1,13 @@
+{
+  "id": "owasp",
+  "name": "OWASP Top 10 & API Security Top 10",
+  "version": "2021/2023",
+  "disclaimer": "Evidence mapping only — not a certification, audit, or proof of compliance.",
+  "controls": [
+    { "id": "A01:2021", "family": "Web", "title": "Broken Access Control", "title_verified": true, "description": "Enforce authorization checks on every request and resource." },
+    { "id": "A02:2021", "family": "Web", "title": "Cryptographic Failures", "title_verified": true, "description": "Protect sensitive data with strong encryption in transit and at rest." },
+    { "id": "A05:2021", "family": "Web", "title": "Security Misconfiguration", "title_verified": true, "description": "Harden headers, defaults, and service configurations." },
+    { "id": "API1:2023", "family": "API", "title": "Broken Object Level Authorization", "title_verified": true, "description": "Validate object-level tenant and user ownership on API endpoints." },
+    { "id": "API8:2023", "family": "API", "title": "Security Misconfiguration", "title_verified": true, "description": "Harden API transport, CORS, and error handling." }
+  ]
+}

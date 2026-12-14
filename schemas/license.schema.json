@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://security-toolkit.local/schemas/v1/license.schema.json",
+  "title": "LicenseStatus",
+  "description": "Offline licence status response (no key material).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "enforced", "allowed", "edition"],
+  "properties": {
+    "status": { "type": "string", "enum": ["valid", "expired", "invalid", "absent"], "description": "Verification status." },
+    "enforced": { "type": "boolean", "description": "Whether licence enforcement is active." },
+    "allowed": { "type": "boolean", "description": "Whether execution is permitted." },
+    "edition": { "type": "string", "description": "Licensed edition." },
+    "expires_at": { "type": "string", "format": "date-time", "description": "Optional UTC expiry timestamp." },
+    "max_tenants": { "type": "integer", "minimum": 1, "description": "Maximum allowed tenants." }
+  }
+}

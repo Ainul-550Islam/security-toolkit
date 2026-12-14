@@ -59,12 +59,187 @@ def run_py(script, *args, capture=False):
     return subprocess.run(cmd)
 
 
+def _add_active_auth_args(parser):
+    """Attach active-testing authorization and scope flags to a subparser."""
+    parser.add_argument(
+        "--authorized-by",
+        default="",
+        help='Required for active testing: operator name / ticket ID (e.g. "Jane Doe / SEC-142")',
+    )
+    parser.add_argument(
+        "--scope-file",
+        default="",
+        help="Path to JSON scope policy file (overrides SECTOOLKIT_SCOPE_POLICY)",
+    )
+    parser.add_argument(
+        "--audit-db",
+        default="",
+        help="Optional SQLite platform DB path for active-testing audit events",
+    )
+
+
+def _record_active_audit(action, *, actor, target, subcommand, metadata, audit_db=""):
+    """Write a hash-chained AuditEvent into the platform SQLite database."""
+    sys.path.insert(0, PY)
+    import platform_service as pf
+    db_path = (audit_db or os.environ.get("SECTOOLKIT_PLATFORM_DB", "") or "").strip() or None
+    svc = pf.PlatformService(db_path)
+    return svc.audit(
+        action,
+        actor=actor or "unauthenticated-cli",
+        object_type="cli_active_scan",
+        object_id=str(target or subcommand)[:160],
+        metadata=dict(metadata or {}),
+    )
+
+
+def require_active_authorization(subcommand, target, args):
+    """Enforce (a) --authorized-by, (b) mandatory scope.py policy, and (c) audit log.
+
+    Exits with a clean single-message CLI error (never a Python traceback) when
+    authorization or target scope is missing or violated.
+    """
+    sys.path.insert(0, PY)
+    import scope
+    import sec_config
+
+    authorized_by = str(getattr(args, "authorized_by", "") or "").strip()
+    scope_file = str(getattr(args, "scope_file", "") or "").strip()
+    audit_db = str(getattr(args, "audit_db", "") or "").strip()
+
+    if (
+        not authorized_by
+        or len(authorized_by) < 3
+        or len(authorized_by) > 256
+        or any(ord(ch) < 32 for ch in authorized_by)
+    ):
+        try:
+            _record_active_audit(
+                "authorization.denied",
+                actor=authorized_by or "anonymous-cli",
+                target=target,
+                subcommand=subcommand,
+                metadata={
+                    "subcommand": subcommand,
+                    "mode": "active",
+                    "target": str(target)[:256],
+                    "reason": "missing_or_invalid_authorized_by",
+                },
+                audit_db=audit_db,
+            )
+        except Exception:
+            pass
+        print(
+            f"[!] Active testing refused: '{subcommand}' requires explicit authorization.\n"
+            f"    Pass --authorized-by \"<operator / ticket>\" and configure an in-scope\n"
+            f"    target policy (--scope-file <policy.json> or SECTOOLKIT_SCOPE_POLICY).\n"
+            f"    See docs/ACTIVE_TESTING_POLICY.md for policy details.",
+            file=sys.stderr,
+        )
+        sys.exit(errors_mod().AuthorizationError.exit_code)
+
+    prev_enabled = os.environ.get("SECTOOLKIT_SCOPE_ENABLED")
+    prev_policy = os.environ.get("SECTOOLKIT_SCOPE_POLICY")
+    os.environ["SECTOOLKIT_SCOPE_ENABLED"] = "true"
+    if scope_file:
+        os.environ["SECTOOLKIT_SCOPE_POLICY"] = scope_file
+    try:
+        cfg = sec_config.load()
+        resolved_policy = scope_file or str(cfg.get("scope", {}).get("policy_file") or "")
+        scope.guard_target(target)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        msg = getattr(exc, "user_message", lambda: str(exc))()
+        code = int(getattr(exc, "exit_code", 3))
+        try:
+            _record_active_audit(
+                "scope.denied",
+                actor=authorized_by,
+                target=target,
+                subcommand=subcommand,
+                metadata={
+                    "subcommand": subcommand,
+                    "mode": "active",
+                    "target": str(target)[:256],
+                    "operator_ref": authorized_by,
+                    "reason": msg[:240],
+                },
+                audit_db=audit_db,
+            )
+        except Exception:
+            pass
+        print(f"[!] Active testing refused (scope): {msg}", file=sys.stderr)
+        sys.exit(code)
+    finally:
+        if prev_enabled is None:
+            os.environ.pop("SECTOOLKIT_SCOPE_ENABLED", None)
+        else:
+            os.environ["SECTOOLKIT_SCOPE_ENABLED"] = prev_enabled
+        if scope_file:
+            if prev_policy is None:
+                os.environ.pop("SECTOOLKIT_SCOPE_POLICY", None)
+            else:
+                os.environ["SECTOOLKIT_SCOPE_POLICY"] = prev_policy
+
+    try:
+        _record_active_audit(
+            "scope.checked",
+            actor=authorized_by,
+            target=target,
+            subcommand=subcommand,
+            metadata={
+                "subcommand": subcommand,
+                "mode": "active",
+                "target": str(target)[:256],
+                "operator_ref": authorized_by,
+                "scope_policy": resolved_policy[:240],
+            },
+            audit_db=audit_db,
+        )
+        _record_active_audit(
+            "scan.started",
+            actor=authorized_by,
+            target=target,
+            subcommand=subcommand,
+            metadata={
+                "subcommand": subcommand,
+                "mode": "active",
+                "target": str(target)[:256],
+                "operator_ref": authorized_by,
+                "scope_policy": resolved_policy[:240],
+            },
+            audit_db=audit_db,
+        )
+    except Exception as exc:
+        print(f"[!] Active testing refused (audit log unavailable): {exc}", file=sys.stderr)
+        sys.exit(errors_mod().PersistenceError.exit_code)
+
+
 def run_rust(src, *args):
-    binary = os.path.join(RUST_BIN, src.replace(".rs", ""))
-    if not os.path.exists(binary):
+    cache_dir = os.path.join(tempfile.gettempdir(), "sectoolkit-rust-bin")
+    os.makedirs(cache_dir, exist_ok=True)
+    binary = os.path.join(cache_dir, src.replace(".rs", ""))
+    src_path = os.path.join(RUST_BIN, src)
+    need_compile = not os.path.exists(binary) or (
+        os.path.exists(src_path) and os.path.getmtime(src_path) > os.path.getmtime(binary)
+    )
+    if need_compile:
         print(f"[*] Compiling {src}…")
-        subprocess.run(["rustc", "-O", os.path.join(RUST_BIN, src), "-o", binary], check=True)
-    subprocess.run([binary, *args])
+        try:
+            subprocess.run(["rustc", "-O", src_path, "-o", binary], check=True)
+        except FileNotFoundError:
+            print(
+                f"[!] Rust compiler ('rustc') is not installed; cannot build {src}.",
+                file=sys.stderr,
+            )
+            sys.exit(5)
+        except subprocess.CalledProcessError as exc:
+            print(f"[!] Failed to compile {src} (rustc exit {exc.returncode}).", file=sys.stderr)
+            sys.exit(5)
+    proc = subprocess.run([binary, *args])
+    if proc.returncode != 0:
+        sys.exit(proc.returncode)
 
 
 def guard(target):
@@ -103,12 +278,12 @@ def cmd_api(args):
 
 
 def cmd_ports(args):
-    guard(args.host)
-    run_rust("port_scanner.rs", args.host, *( [args.ports] if args.ports else ["--top", "100"]))
+    require_active_authorization("ports", args.host, args)
+    run_rust("port_scanner.rs", args.host, *([args.ports] if args.ports else ["--top", "100"]))
 
 
 def cmd_fuzz(args):
-    guard(args.url)
+    require_active_authorization("fuzz", args.url, args)
     run_rust("dir_fuzzer.rs", args.url)
 
 
@@ -181,7 +356,7 @@ def cmd_sarif(args):
 
 def cmd_active(args):
     """Injector — active payload fuzzing (SQLi/XSS/CMDi/traversal)."""
-    guard(args.url)
+    require_active_authorization("active", args.url, args)
     act_args = ["--url", args.url, "--type", args.type or "auto",
                 "--delay", str(args.delay or 0.4), "--max", str(args.max or 40),
                 "--out", args.out or f"active_{host_of(args.url)}.json"]
@@ -193,7 +368,9 @@ def cmd_active(args):
         act_args.append("--skip-timebased")
     if args.sarif:
         act_args += ["--sarif", args.sarif]
-    run_py("active_fuzzer.py", *act_args)
+    proc = run_py("active_fuzzer.py", *act_args)
+    if proc.returncode != 0:
+        sys.exit(proc.returncode)
 
 
 def cmd_waf(args):
@@ -203,19 +380,29 @@ def cmd_waf(args):
 
 
 def cmd_subdomain(args):
-    guard(args.domain)
+    active_brute_mode = bool(
+        getattr(args, "resolve", False)
+        or getattr(args, "wordlist", None)
+        or getattr(args, "brute", False)
+    )
+    if active_brute_mode:
+        require_active_authorization("subdomain", args.domain, args)
+    else:
+        guard(args.domain)
     en_args = ["--domain", args.domain, "--threads", str(args.threads or 100),
                "--timeout", str(args.timeout or 4.0),
                "--out", args.out or f"subdomains_{args.domain.replace('.', '_')}.json"]
     if args.no_crt:
         en_args.append("--no-crt")
-    if args.no_brute:
+    if args.no_brute or not active_brute_mode:
         en_args.append("--no-brute")
     if args.resolve:
         en_args.append("--resolve")
     if args.wordlist:
         en_args += ["--wordlist", args.wordlist]
-    run_py("subdomain_enum.py", *en_args)
+    proc = run_py("subdomain_enum.py", *en_args)
+    if proc.returncode != 0:
+        sys.exit(proc.returncode)
 
 
 def cmd_cloud(args):
@@ -240,7 +427,10 @@ def cmd_cloud(args):
 
 
 def cmd_hunt(args):
-    guard(args.domain)
+    if getattr(args, "active", False):
+        require_active_authorization("hunt", args.domain, args)
+    else:
+        guard(args.domain)
     hp = ["--domain", args.domain, "--client", args.client or "default",
           "--threads", str(args.threads or 50), "--timeout", str(args.timeout or 10.0),
           "--max-hosts", str(args.max_hosts or 40), "--depth", str(args.depth or 1),
@@ -266,7 +456,9 @@ def cmd_hunt(args):
         hp += ["--sarif", args.sarif]
     if args.wordlist:
         hp += ["--wordlist", args.wordlist]
-    run_py("workflow.py", *hp)
+    proc = run_py("workflow.py", *hp)
+    if proc.returncode != 0:
+        sys.exit(proc.returncode)
 
 
 def cmd_dashboard(args):
@@ -3550,7 +3742,7 @@ def cmd_scim_server(args):
 
 def cmd_audit(args):
     """FULL pipeline: ports (Rust) + web audit + API audit + PDF + HTML."""
-    guard(args.url)
+    require_active_authorization("audit", args.url, args)
     host = host_of(args.url)
     print("=" * 62)
     print("  SECUTOOLKIT — FULL SECURITY ASSESSMENT")
@@ -3633,13 +3825,24 @@ def cmd_demo(args):
         def log_message(self, *a):
             pass
 
+    scope_path = os.path.join(root, "demo_scope.json")
+    with open(scope_path, "w", encoding="utf-8") as f:
+        json.dump({"allow": ["127.0.0.1"], "deny": []}, f)
+
     handler = lambda *a, **kw: Quiet(*a, directory=root, **kw)
     with socketserver.TCPServer(("127.0.0.1", port), handler) as httpd:
         t = threading.Thread(target=httpd.serve_forever, daemon=True)
         t.start()
         print(f"[*] Demo server on http://127.0.0.1:{port} (has .env, backup/db.sql, admin/)")
         time.sleep(1)
-        cmd_audit(argparse.Namespace(url=f"http://127.0.0.1:{port}"))
+        cmd_audit(
+            argparse.Namespace(
+                url=f"http://127.0.0.1:{port}",
+                authorized_by="local-loopback-demo",
+                scope_file=scope_path,
+                audit_db=os.path.join(root, "demo_audit.db"),
+            )
+        )
 
 
 def main():
@@ -3657,12 +3860,14 @@ def main():
     p.add_argument("url"); p.add_argument("--json")
     p.set_defaults(fn=cmd_api)
 
-    p = sub.add_parser("ports", help="Port scan (Rust)")
+    p = sub.add_parser("ports", help="Port scan (Rust, ACTIVE — requires --authorized-by + scope)")
     p.add_argument("host"); p.add_argument("ports", nargs="?")
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_ports)
 
-    p = sub.add_parser("fuzz", help="Directory fuzzer (Rust)")
+    p = sub.add_parser("fuzz", help="Directory fuzzer (Rust, ACTIVE — requires --authorized-by + scope)")
     p.add_argument("url")
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_fuzz)
 
     p = sub.add_parser("phishing", help="Phishing URL analysis")
@@ -3721,6 +3926,7 @@ def main():
     p.add_argument("--skip-timebased", action="store_true")
     p.add_argument("--out")
     p.add_argument("--sarif")
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_active)
 
     p = sub.add_parser("waf", help="WAF fingerprinting (Cloudflare/AWS/ModSecurity/etc.)")
@@ -3728,15 +3934,17 @@ def main():
     p.add_argument("--out")
     p.set_defaults(fn=cmd_waf)
 
-    p = sub.add_parser("subdomain", help="Subdomain enumeration (crt.sh + DNS brute)")
+    p = sub.add_parser("subdomain", help="Subdomain enumeration (passive crt.sh default; --resolve/--brute active)")
     p.add_argument("domain")
-    p.add_argument("--wordlist", help="Custom wordlist file")
+    p.add_argument("--wordlist", help="Custom wordlist file (enables active brute mode)")
     p.add_argument("--threads", type=int, default=100)
     p.add_argument("--timeout", type=float, default=4.0)
     p.add_argument("--no-crt", action="store_true")
     p.add_argument("--no-brute", action="store_true")
-    p.add_argument("--resolve", action="store_true", help="Resolve IPs for all names")
+    p.add_argument("--brute", action="store_true", help="Enable active DNS wordlist brute-force")
+    p.add_argument("--resolve", action="store_true", help="Active DNS resolution + brute mode (requires --authorized-by)")
     p.add_argument("--out")
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_subdomain)
 
     p = sub.add_parser("cloud", help="Cloud/DB exposure checker (S3/GCS/Azure/Redis/Mongo/ES)")
@@ -3792,12 +4000,13 @@ def main():
     p.add_argument("--depth", type=int, default=1)
     p.add_argument("--limit", type=int, default=40)
     p.add_argument("--active", action="store_true",
-                   help="📛 ACTIVE fuzzing — authorized targets ONLY")
+                   help="📛 ACTIVE fuzzing — requires --authorized-by + scope policy")
     p.add_argument("--payloads", type=int, default=5)
     p.add_argument("--delay", type=float, default=0.6)
     p.add_argument("--cookie", default=None)
     p.add_argument("--headers", default=None, help='JSON extra headers')
     p.add_argument("--sarif", default=None)
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_hunt)
 
     p = sub.add_parser("platform", help="Phase 1: orgs/projects/assets/scans/"
@@ -5090,8 +5299,9 @@ def main():
                    help="Enforce RBAC with this API token")
     p.set_defaults(fn=cmd_security)
 
-    p = sub.add_parser("audit", help="FULL pipeline (ports+web+api+PDF)")
+    p = sub.add_parser("audit", help="FULL pipeline (ports+web+api+PDF; ACTIVE — requires --authorized-by)")
     p.add_argument("url")
+    _add_active_auth_args(p)
     p.set_defaults(fn=cmd_audit)
 
     p = sub.add_parser("demo", help="Local demo server + full audit")

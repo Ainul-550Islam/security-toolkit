@@ -14,8 +14,8 @@ import re
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Callable, Mapping
 
 _OPERATION_RE = re.compile(r"^[a-z][a-z0-9_.:-]{1,63}$")
 _DEFAULT_POLICIES: dict[str, tuple[int, float]] = {
@@ -175,9 +175,10 @@ class RateLimitService:
             if now - self._last_sweep >= min(window, 30.0):
                 for expired_key in tuple(self._hits):
                     values = self._hits[expired_key]
-                    if not values or values[-1] <= now - max(
+                    policy_window = float(
                         self._policies.get(expired_key[0], (self.limit, self.window_seconds))[1]
-                    ):
+                    )
+                    if not values or values[-1] <= now - max(0.0, policy_window):
                         self._hits.pop(expired_key, None)
                 self._last_sweep = now
             hits = self._hits.get(scoped_key)

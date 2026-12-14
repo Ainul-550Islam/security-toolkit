@@ -155,19 +155,9 @@ class SecurityBaselineHardcodedSecretTests(unittest.TestCase):
                     )
         self.assertEqual(offenders, [], f"possible hard-coded secrets: {offenders}")
 
-    # Key-shaped files that are legitimate, each with a stated reason.
-    #
-    # tests/fixtures/p8test.key  -- a throwaway PKCS#8 keypair generated solely
-    #   to exercise Apple-style JWT signing in tests/test_identity.py. It
-    #   guards no real system and is required for those tests to run offline.
-    #
-    # data/.secutoolkit_webhook.key -- historical legacy key material used
-    #   only to decrypt old notification-secret rows during AEAD migration.
-    #   The new implementation never generates this file; if present, it is
-    #   deployment data and must remain outside version control.
-    KEY_FILE_ALLOWLIST = {
-        "tests/fixtures/p8test.key",
-    }
+    # Zero committed private keys are allowlisted: test keys are generated
+    # at runtime into temporary directories via pyca/cryptography.
+    KEY_FILE_ALLOWLIST: set[str] = set()
 
     def test_no_private_key_files_committed(self) -> None:
         offenders: list[str] = []
@@ -180,7 +170,7 @@ class SecurityBaselineHardcodedSecretTests(unittest.TestCase):
                     continue
                 # Runtime-generated material under gitignored directories is
                 # not "committed"; it must simply never be tracked.
-                if relative.startswith(("data/", "results/", "logs/")):
+                if relative.startswith(("data/", "results/", "logs/", ".dev-certs/")):
                     continue
                 offenders.append(relative)
         self.assertEqual(offenders, [], f"key material in the tree: {offenders}")
@@ -188,14 +178,12 @@ class SecurityBaselineHardcodedSecretTests(unittest.TestCase):
     def test_runtime_key_directories_are_gitignored(self) -> None:
         """Whatever the runtime writes keys into must be excluded from VCS."""
         content = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
-        for required in ("data/", "*.key", "*.pem"):
+        for required in ("data/", "*.key", "*.pem", ".dev-certs/"):
             self.assertIn(required, content)
 
     def test_allowlisted_test_key_is_not_a_production_credential(self) -> None:
-        """The fixture key must live under tests/ and nowhere else."""
-        for relative in self.KEY_FILE_ALLOWLIST:
-            self.assertTrue(relative.startswith("tests/"))
-            self.assertTrue((REPO_ROOT / relative).exists())
+        """No committed private key fixtures may be allowlisted outside tests/."""
+        self.assertEqual(self.KEY_FILE_ALLOWLIST, set())
 
     def test_env_example_contains_no_real_values(self) -> None:
         example = REPO_ROOT / ".env.example"

@@ -19,12 +19,15 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import fields
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
 
 from api.errors import ApiException, ApiProblem, problem_from_exception
 from api.middleware import ApiMiddleware, HttpRequest, HttpResponse, SafeSlidingWindowLimiter
 from api.router import ApiServices, build_default_services, create_router
+from core.errors import SecurityViolation, ValidationError
+from core.paths import safe_join
 
 _DEFAULT_MAX_BODY_BYTES = 1_048_576
 _MAX_QUERY_BYTES = 8_192
@@ -48,6 +51,24 @@ _HOP_BY_HOP_RESPONSE_HEADERS = frozenset({
     "upgrade",
 })
 _NO_CONTENT_STATUSES = frozenset({204, 205, 304})
+_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
+_STATIC_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+)
+_STATIC_CONTENT_TYPES: dict[str, str] = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".txt": "text/plain; charset=utf-8",
+}
 
 
 def _duplicate_rejecting_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -113,6 +134,7 @@ def parse_wsgi_request(
     environ: Mapping[str, Any],
     *,
     max_body_bytes: int = _DEFAULT_MAX_BODY_BYTES,
+    trust_proxy_headers: bool = False,
 ) -> HttpRequest:
     """Parse a WSGI environment while bounding all client-controlled input.
 
@@ -276,6 +298,12 @@ def parse_wsgi_request(
     remote_addr = remote_value[:128] if isinstance(remote_value, str) else ""
     scheme_value = environ.get("wsgi.url_scheme", "http")
     scheme = scheme_value.lower() if isinstance(scheme_value, str) else "http"
+    if trust_proxy_headers and remote_addr in _LOOPBACK_PEERS:
+        forwarded_proto = headers.get("x-forwarded-proto", "")
+        if forwarded_proto:
+            first_hop = forwarded_proto.split(",", 1)[0].strip().lower()
+            if first_hop in {"http", "https"}:
+                scheme = first_hop
     if scheme not in {"http", "https"}:
         scheme = "http"
     supplied_id = headers.get("x-request-id", "")
@@ -354,6 +382,7 @@ def _apply_transport_security_headers(
     request_id: str,
     *,
     hsts: bool,
+    csp: str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
 ) -> None:
     """Apply the same request/security headers to success and error responses."""
     safe_request_id = request_id if _REQUEST_ID_RE.fullmatch(request_id) else uuid.uuid4().hex
@@ -363,7 +392,7 @@ def _apply_transport_security_headers(
         ("X-Frame-Options", "DENY"),
         ("Referrer-Policy", "no-referrer"),
         ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
-        ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+        ("Content-Security-Policy", csp),
         ("Cache-Control", "no-store"),
     ):
         _replace_response_header(response, name, value)
@@ -487,11 +516,15 @@ class WSGIApplication:
         request_timeout_seconds: float = 30.0,
         rate_limiter: SafeSlidingWindowLimiter | None = None,
         hsts: bool | None = None,
+        trust_proxy_headers: bool = False,
+        static_dir: Path | str | None = None,
     ) -> None:
         if not _valid_max_body_bytes(max_body_bytes):
             raise ValueError("max_body_bytes is outside the supported range")
         self.services = services
         self.max_body_bytes = max_body_bytes
+        self.trust_proxy_headers = bool(trust_proxy_headers)
+        self.static_dir = Path(static_dir).resolve() if static_dir else None
         self.router = create_router(services)
         self.middleware = ApiMiddleware(
             self.router,
@@ -503,6 +536,58 @@ class WSGIApplication:
         )
         self._closed = False
         self._close_lock = threading.Lock()
+
+    def _try_static(self, request: HttpRequest) -> tuple[HttpResponse, str, str] | None:
+        """Serve built SPA assets outside ``/api`` when ``static_dir`` is configured."""
+        if self.static_dir is None:
+            return None
+        if request.path == "/api" or request.path.startswith("/api/"):
+            return None
+        if self.middleware.require_tls and request.scheme.lower() != "https":
+            problem = ApiProblem(426, "https_required", "HTTPS is required")
+            return (
+                HttpResponse(426, problem.body(request.request_id)),
+                "",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            )
+        if request.method not in {"GET", "HEAD"}:
+            problem = ApiProblem(405, "method_not_allowed", "Method not allowed")
+            resp = HttpResponse(
+                405,
+                problem.body(request.request_id),
+                headers=[("Allow", "GET, HEAD")],
+            )
+            return resp, "", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+
+        rel = request.path.lstrip("/") or "index.html"
+        try:
+            candidate = safe_join(self.static_dir, rel)
+        except (SecurityViolation, ValidationError):
+            not_found = ApiProblem(404, "not_found", "Resource not found")
+            return (
+                HttpResponse(404, not_found.body(request.request_id)),
+                "",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            )
+
+        target_file = candidate if candidate.is_file() else None
+        if target_file is None and "." not in Path(rel).name:
+            index_file = safe_join(self.static_dir, "index.html")
+            if index_file.is_file():
+                target_file = index_file
+        if target_file is None:
+            not_found = ApiProblem(404, "not_found", "Resource not found")
+            return (
+                HttpResponse(404, not_found.body(request.request_id)),
+                "",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            )
+
+        data = target_file.read_bytes()
+        mime = _STATIC_CONTENT_TYPES.get(
+            target_file.suffix.lower(), "application/octet-stream"
+        )
+        return HttpResponse(200, data), mime, _STATIC_CSP
 
     @property
     def router_auth_adapter(self) -> Any:
@@ -532,7 +617,11 @@ class WSGIApplication:
             )
 
         try:
-            request = parse_wsgi_request(environ, max_body_bytes=self.max_body_bytes)
+            request = parse_wsgi_request(
+                environ,
+                max_body_bytes=self.max_body_bytes,
+                trust_proxy_headers=self.trust_proxy_headers,
+            )
         except ApiException as exc:
             request_id = _request_id_from_environ(environ)
             problem = exc.problem
@@ -548,9 +637,21 @@ class WSGIApplication:
             )
 
         try:
-            response = self.middleware.handle(request)
-            _apply_transport_security_headers(response, request.request_id, hsts=self.middleware.hsts)
-            payload, content_type = _response_bytes(response)
+            static_result = self._try_static(request)
+            if static_result is not None:
+                response, explicit_mime, csp_value = static_result
+                _apply_transport_security_headers(
+                    response,
+                    request.request_id,
+                    hsts=self.middleware.hsts,
+                    csp=csp_value,
+                )
+                payload, inferred_type = _response_bytes(response)
+                content_type = explicit_mime or inferred_type
+            else:
+                response = self.middleware.handle(request)
+                _apply_transport_security_headers(response, request.request_id, hsts=self.middleware.hsts)
+                payload, content_type = _response_bytes(response)
         except Exception as exc:
             logging.getLogger("security_toolkit.api").error(
                 "api_transport_failed",
@@ -656,6 +757,8 @@ def create_app(
     request_timeout_seconds: float = 30.0,
     rate_limiter: SafeSlidingWindowLimiter | None = None,
     hsts: bool | None = None,
+    trust_proxy_headers: bool | None = None,
+    static_dir: Path | str | None = None,
 ) -> WSGIApplication:
     """Build a WSGI application, loading validated settings when unspecified."""
     from config.settings import get_int, load_settings
@@ -663,6 +766,12 @@ def create_app(
     settings = load_settings()
     active_services = services or build_default_services(db_path=db_path)
     tls_required = settings.tls_required if require_tls is None else bool(require_tls)
+    proxy_trusted = (
+        settings.trust_proxy_headers
+        if trust_proxy_headers is None
+        else bool(trust_proxy_headers)
+    )
+    resolved_static_dir = settings.static_dir if static_dir is None else static_dir
     body_limit = max_body_bytes
     if body_limit is None:
         body_limit = get_int(
@@ -678,6 +787,8 @@ def create_app(
         request_timeout_seconds=request_timeout_seconds,
         rate_limiter=rate_limiter,
         hsts=hsts,
+        trust_proxy_headers=proxy_trusted,
+        static_dir=resolved_static_dir,
     )
 
 

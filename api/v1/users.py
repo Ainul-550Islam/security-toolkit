@@ -1,4 +1,4 @@
-"""Organization-scoped user administration through IdentityService."""
+"""Organization-scoped user, session, and API-key administration through IdentityService."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import Any
 
 import errors as domain_errors
 import rbac
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
@@ -19,7 +20,9 @@ def _context(request: HttpRequest) -> Any:
     return request.context.authorization_context
 
 
-def _body(request: HttpRequest, allowed: frozenset[str]) -> dict[str, Any]:
+def _body(request: HttpRequest, allowed: frozenset[str], *, allow_empty: bool = False) -> dict[str, Any]:
+    if request.body is None and allow_empty:
+        return {}
     if not isinstance(request.body, dict):
         raise ApiException(validation_problem(
             field="request", code="invalid_type", message="A JSON object is required"
@@ -48,7 +51,7 @@ def _limit(request: HttpRequest, *, default: int = 100, maximum: int = 500) -> i
 
 
 def _user_view(services: Any, user: Any) -> dict[str, Any]:
-    result = user.to_dict()
+    result: dict[str, Any] = dict(user.to_dict())
     result["roles"] = list(services.identity.user_roles(user.id))
     return result
 
@@ -64,6 +67,22 @@ def _session_view(session: dict[str, Any]) -> dict[str, Any]:
         "last_seen_at": str(session.get("last_seen_at", "")),
         "expires_at": str(session.get("expires_at", "")),
         "revoked_at": str(session.get("revoked_at", "")),
+    }
+
+
+def _credential_view(credential: Any) -> dict[str, Any]:
+    return {
+        "id": str(getattr(credential, "id", "")),
+        "org_id": str(getattr(credential, "org_id", "")),
+        "project_id": str(getattr(credential, "project_id", "") or ""),
+        "name": str(getattr(credential, "name", ""))[:128],
+        "key_prefix": str(getattr(credential, "key_prefix", ""))[:16],
+        "scopes": list(getattr(credential, "scopes", []) or []),
+        "status": str(getattr(credential, "status", "active")),
+        "created_by": str(getattr(credential, "created_by", ""))[:128],
+        "created_at": str(getattr(credential, "created_at", "")),
+        "last_used_at": str(getattr(credential, "last_used_at", "") or ""),
+        "expires_at": str(getattr(credential, "expires_at", "") or ""),
     }
 
 
@@ -257,13 +276,89 @@ def register(router: ApiRouter) -> None:
         )
         return HttpResponse(204, b"")
 
+    def list_api_keys(request: HttpRequest, params: dict[str, str]) -> HttpResponse:
+        if set(request.query) - {"limit"}:
+            raise ApiException(validation_problem(
+                field="query", code="unknown_parameter", message="Unexpected query parameter"
+            ))
+        context = _context(request)
+        tenant_id = params["tenant_id"]
+        services.authorization.require_org(context, tenant_id)
+        creds = services.identity.credential_list(tenant_id, limit=_limit(request, default=100, maximum=200))
+        return HttpResponse(200, {
+            "data": [_credential_view(item) for item in creds],
+            "count": len(creds),
+        })
+
+    def create_api_key(request: HttpRequest, params: dict[str, str]) -> HttpResponse:
+        body = _body(request, frozenset({"name", "scopes", "project_id", "ttl_seconds"}))
+        name = body.get("name")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 128:
+            raise ApiException(validation_problem(
+                field="name", code="required", message="A credential name between 1 and 128 characters is required"
+            ))
+        scopes = body.get("scopes")
+        if not isinstance(scopes, list) or not 1 <= len(scopes) <= 64 or any(not isinstance(s, str) for s in scopes):
+            raise ApiException(validation_problem(
+                field="scopes", code="invalid", message="Provide 1 to 64 valid permission scopes"
+            ))
+        project_id = body.get("project_id", "")
+        if not isinstance(project_id, str) or len(project_id) > 128:
+            raise ApiException(validation_problem(
+                field="project_id", code="invalid", message="project_id is invalid"
+            ))
+        ttl_seconds = body.get("ttl_seconds", 0)
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 0 <= ttl_seconds <= 31_536_000:
+            raise ApiException(validation_problem(
+                field="ttl_seconds", code="out_of_range", message="ttl_seconds must be between 0 and 31536000"
+            ))
+        context = _context(request)
+        tenant_id = params["tenant_id"]
+        services.authorization.require_org(context, tenant_id)
+        if project_id:
+            services.authorization.require_project(context, project_id)
+        try:
+            created = services.identity.credential_create(
+                tenant_id,
+                name.strip(),
+                scopes,
+                created_by=str(getattr(context, "user_id", "") or ""),
+                project_id=project_id,
+                ttl_seconds=ttl_seconds,
+                as_permissions=context.permissions,
+                actor=context.label(),
+            )
+        except domain_errors.ValidationError:
+            raise ApiException(validation_problem(
+                field="scopes", code="invalid", message="One or more requested scopes are invalid"
+            )) from None
+        except domain_errors.AuthorizationError:
+            raise ApiException(ApiProblem(
+                403, "forbidden", "Requested scopes exceed the caller's permissions"
+            )) from None
+        return HttpResponse(
+            201,
+            {
+                "data": {
+                    "credential": _credential_view(created["credential"]),
+                    "plain_key": str(created["secret"]),
+                }
+            },
+            headers=[("Cache-Control", "no-store")],
+        )
+
+    def revoke_api_key(request: HttpRequest, params: dict[str, str]) -> HttpResponse:
+        _body(request, frozenset(), allow_empty=True)
+        context = _context(request)
+        tenant_id = params["tenant_id"]
+        services.authorization.require_org(context, tenant_id)
+        cred = services.identity.credential_get(params["credential_id"])
+        if cred.org_id != tenant_id:
+            raise ApiException(ApiProblem(404, "not_found", "Resource not found"))
+        revoked = services.identity.credential_revoke(cred.id, actor=context.label())
+        return HttpResponse(200, {"data": _credential_view(revoked)})
+
     route_prefix = "/api/v1/tenants/{tenant_id}/users"
-    common = {
-        "tags": ("users",),
-        "scope_kind": "organization",
-        "scope_parameter": "tenant_id",
-        "response_schema": {"type": "object"},
-    }
     router.register(RouteSpec(
         path=route_prefix,
         methods=frozenset({"GET"}),
@@ -273,7 +368,10 @@ def register(router: ApiRouter) -> None:
         permission="user.read",
         request_schema=None,
         responses={"200": "Tenant users"},
-        **common,
+        tags=("users",),
+        scope_kind="organization",
+        scope_parameter="tenant_id",
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path=route_prefix,
@@ -298,7 +396,10 @@ def register(router: ApiRouter) -> None:
             },
         },
         responses={"201": "User created"},
-        **common,
+        tags=("users",),
+        scope_kind="organization",
+        scope_parameter="tenant_id",
+        response_schema={"type": "object"},
     ))
     router.register(RouteSpec(
         path=route_prefix + "/{user_id}",
@@ -362,6 +463,57 @@ def register(router: ApiRouter) -> None:
         scope_parameter="tenant_id",
         response_schema={"type": "object"},
         responses={"204": "Session revoked"},
+    ))
+    router.register(RouteSpec(
+        path="/api/v1/tenants/{tenant_id}/api-keys",
+        methods=frozenset({"GET"}),
+        handler=list_api_keys,
+        operation_id="listTenantApiKeys",
+        summary="List tenant API key metadata without secret verifiers",
+        tags=("users", "credentials"),
+        permission="credentials.create",
+        scope_kind="organization",
+        scope_parameter="tenant_id",
+        response_schema={"type": "object"},
+        responses={"200": "Tenant API key metadata"},
+    ))
+    router.register(RouteSpec(
+        path="/api/v1/tenants/{tenant_id}/api-keys",
+        methods=frozenset({"POST"}),
+        handler=create_api_key,
+        operation_id="createTenantApiKey",
+        summary="Create a tenant API key and return its secret value once",
+        tags=("users", "credentials"),
+        permission="credentials.create",
+        scope_kind="organization",
+        scope_parameter="tenant_id",
+        request_schema={
+            "type": "object",
+            "required": ["name", "scopes"],
+            "additionalProperties": False,
+            "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 128},
+                "scopes": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": "string"}},
+                "project_id": {"type": "string", "maxLength": 128},
+                "ttl_seconds": {"type": "integer", "minimum": 0, "maximum": 31536000},
+            },
+        },
+        response_schema={"type": "object"},
+        responses={"201": "API key created; plain_key is returned only once"},
+    ))
+    router.register(RouteSpec(
+        path="/api/v1/tenants/{tenant_id}/api-keys/{credential_id}/revoke",
+        methods=frozenset({"POST"}),
+        handler=revoke_api_key,
+        operation_id="revokeTenantApiKey",
+        summary="Revoke one tenant API key",
+        tags=("users", "credentials"),
+        permission="credentials.revoke",
+        scope_kind="organization",
+        scope_parameter="tenant_id",
+        request_schema={"type": "object", "additionalProperties": False},
+        response_schema={"type": "object"},
+        responses={"200": "API key revoked"},
     ))
 
 

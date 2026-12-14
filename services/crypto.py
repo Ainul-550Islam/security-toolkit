@@ -11,11 +11,11 @@ import base64
 import binascii
 import re
 import secrets
+
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from services.key_management import KeyManagementError, KeyManagementService
-
 
 _FORMAT = "st-aesgcm"
 _VERSION = "v1"

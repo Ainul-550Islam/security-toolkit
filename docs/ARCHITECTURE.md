@@ -38,7 +38,7 @@ separate from `python/errors.py` rather than replacing it.
 
 The existing `python/` package is a working system covering scanning,
 findings, cases, integrations and federation. Rewriting it would risk
-regressions across 955 passing tests for no functional gain. Instead the
+regressions across the existing end-to-end test suite for no functional gain. Instead the
 foundation sits beside it:
 
 * new code depends on the foundation contracts;

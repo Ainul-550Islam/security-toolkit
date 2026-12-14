@@ -59,29 +59,24 @@ Not just the happy path. For security code the interesting assertions are:
 
 ## Regression discipline
 
-The pre-PART-01 custom runner historically reported **955** tests, but a
-follow-up audit found it was missing 34 existing module tests because duplicate
-`TestCase` names were overwritten by star imports. Do not treat that historical
-count as a complete module-suite baseline. Never weaken assertions to make a
+The pre-PART-01 custom runner historically missed several module tests because duplicate
+`TestCase` names were overwritten by star imports; `load_tests` in `tests/run_tests.py`
+now loads every registered module independently (see `.github/workflows/ci.yml` for live counts). Never weaken assertions to make a
 test pass; fix the code or report the failure.
 
-## Current exact results — 2026-10-03
+## Continuous verification
 
-* `python3 -m compileall -q api core config interfaces services python tests` —
-  passed.
-* `python3 tests/run_tests.py` — **1,279 tests ran; 0 failures, 0 errors** in
-  498.504 seconds. The suite emits some non-fatal `ResourceWarning`s for
-  existing test/legacy resources.
-* Targeted test groups passed: API resources (13), product integrations (8),
-  dashboard/security (106), cloud adapters (8), crypto (6), database
-  migrations (5), and identity refresh (5).
-* `cd web && npm ci --no-audit --no-fund` succeeded; `npm run typecheck`,
-  `npm run lint`, `npm test` (**6 tests passed**), and `npm run build` passed.
-* `cd web && npm audit --audit-level=high` reported **0 vulnerabilities**.
+Live counts and pass/fail status are verified on every push and pull request in
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) rather than frozen as
+hardcoded numbers in Markdown:
 
-The custom runner loads modules independently to prevent star-import name
-collisions. Its explicit list includes the API, cloud-adapter, crypto,
-database-migration, identity-refresh, and integration test modules; add any
-future module to both the imports and the `load_tests` list. No live cloud or
-external ticketing provider call was made, and visual browser verification was
-not performed.
+* `python3 scripts/check_repo_hygiene.py` — repository artifact & secret hygiene.
+* `python3 -m compileall -q api core config interfaces services python tests` — bytecode syntax check.
+* `python3 -m mypy --config-file pyproject.toml core config interfaces services api` — strict type check.
+* `python3 -m ruff check core config interfaces services api schemas native scripts` — strict lint check (`make ruff-legacy` reports tracked legacy `python/` lint debt transparently).
+* `python3 tests/run_tests.py` (`make test`) — full offline Python suite (`make test-fast` runs the fast foundation/API/packaging/gating/claims smoke subset).
+* `cd web && npm ci && npm run lint && npm run typecheck && npm test && npm run build` — frontend lint, strict TypeScript, Vitest, and Vite production bundle.
+
+`tests/test_docs_claims.py` enforces that every `tests/test_*.py` module on disk
+is registered in `tests/run_tests.py` so no test module can be silently skipped.
+No test makes live cloud, ticketing, or external network calls.

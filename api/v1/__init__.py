@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.version import API_VERSION
 from api.v1 import (
     admin,
     analytics,
@@ -35,6 +34,7 @@ from api.v1 import (
     tenants,
     users,
 )
+from core.version import API_VERSION
 
 
 def create_v1_router(services: Any) -> Any:

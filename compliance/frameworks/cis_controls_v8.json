@@ -1,0 +1,14 @@
+{
+  "id": "cis_controls_v8",
+  "name": "CIS Critical Security Controls v8",
+  "version": "8.0",
+  "disclaimer": "Evidence mapping only — not a certification, audit, or proof of compliance.",
+  "controls": [
+    { "id": "CIS-1", "family": "Asset Inventory", "title": "Inventory and Control of Enterprise Assets", "title_verified": true, "description": "Actively manage all enterprise assets connected to the infrastructure." },
+    { "id": "CIS-3", "family": "Data Protection", "title": "Data Protection", "title_verified": true, "description": "Identify, classify, and protect sensitive data at rest and in transit." },
+    { "id": "CIS-4", "family": "Secure Configuration", "title": "Secure Configuration of Enterprise Assets and Software", "title_verified": true, "description": "Establish and maintain secure baseline configurations." },
+    { "id": "CIS-5", "family": "Account Management", "title": "Account Management", "title_verified": true, "description": "Manage user and service accounts and restrict privileged access." },
+    { "id": "CIS-7", "family": "Vulnerability Management", "title": "Continuous Vulnerability Management", "title_verified": true, "description": "Continuously assess and remediate vulnerabilities." },
+    { "id": "CIS-12", "family": "Network Infrastructure", "title": "Network Infrastructure Management", "title_verified": true, "description": "Secure network boundaries, ports, and services." }
+  ]
+}

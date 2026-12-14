@@ -136,6 +136,10 @@ from test_product_integrations import *  # noqa: F401,F403,E402
 from test_cloud_adapters import *  # noqa: F401,F403,E402
 from test_crypto import *  # noqa: F401,F403,E402
 from test_database_migrations import *  # noqa: F401,F403,E402
+from test_security_services_61_70 import *  # noqa: F401,F403,E402
+from test_packaging import *  # noqa: F401,F403,E402
+from test_active_gating import *  # noqa: F401,F403,E402
+from test_docs_claims import *  # noqa: F401,F403,E402
 
 import password_audit
 import phishing_detector
@@ -1005,6 +1009,10 @@ def load_tests(loader, standard_tests, pattern):
         "test_cloud_adapters",
         "test_crypto",
         "test_database_migrations",
+        "test_security_services_61_70",
+        "test_packaging",
+        "test_active_gating",
+        "test_docs_claims",
     )
     missing_modules = [name for name in module_names if name not in sys.modules]
     if missing_modules:

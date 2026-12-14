@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any, Callable
+from typing import Any
 
 from api.request_context import Principal
 
@@ -147,7 +147,7 @@ class AuthenticationAdapter:
         )
         return LoginGrant(
             token=str(result["secret"]),
-            token_type="Bearer",
+            token_type="Bearer",  # noqa: S106 - HTTP auth scheme label, not a secret
             principal=principal,
             session_id=str(session.id),
             expires_at=str(session.expires_at),
@@ -183,7 +183,7 @@ class AuthenticationAdapter:
         )
         return LoginGrant(
             token=str(result["secret"]),
-            token_type="Bearer",
+            token_type="Bearer",  # noqa: S106 - HTTP auth scheme label, not a secret
             principal=principal,
             session_id=str(session.id),
             expires_at=str(session.expires_at),

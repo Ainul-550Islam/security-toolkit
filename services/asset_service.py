@@ -93,7 +93,7 @@ class AssetService:
             clauses.append("status=?")
             parameters.append(status)
         rows = self.db.query(
-            "SELECT * FROM assets WHERE " + " AND ".join(clauses)
+            "SELECT * FROM assets WHERE " + " AND ".join(clauses)  # noqa: S608 - static clause, ?-bound
             + " ORDER BY last_seen DESC, id LIMIT ? OFFSET ?",
             tuple(parameters + [limit, offset]),
             limit=limit,
@@ -328,7 +328,7 @@ class AssetService:
         self._asset(org_id, asset_id)
         if self.intel is None:
             raise errors.ConfigurationError("asset intelligence service is unavailable")
-        return self.intel.criticality_set(asset_id, level, actor=actor)
+        return dict(self.intel.criticality_set(asset_id, level, actor=actor))
 
     def history(self, org_id: str, asset_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         self._asset(org_id, asset_id)
@@ -336,7 +336,7 @@ class AssetService:
             raise errors.ConfigurationError("asset intelligence service is unavailable")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise errors.ValidationError("asset history limit is outside the allowed range")
-        return self.intel.asset_history(asset_id, limit=limit)
+        return list(self.intel.asset_history(asset_id, limit=limit))
 
     def aggregate_inventory(self, org_id: str, project_id: str) -> dict[str, Any]:
         """Aggregate persisted inventory counts without loading asset rows."""

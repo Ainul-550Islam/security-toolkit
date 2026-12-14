@@ -1,0 +1,71 @@
+services:
+  proxy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SECTOOLKIT_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./infra/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.dev-certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    network_mode: "service:proxy"
+    depends_on:
+      - proxy
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SECTOOLKIT_ENV: production
+      SECTOOLKIT_BIND_HOST: 127.0.0.1
+      SECTOOLKIT_BIND_PORT: "8000"
+      SECTOOLKIT_AUTH_REQUIRED: "true"
+      SECTOOLKIT_TLS_REQUIRED: "true"
+      SECTOOLKIT_DEBUG: "false"
+      SECTOOLKIT_TRUST_PROXY_HEADERS: "true"
+      SECTOOLKIT_DATA_DIR: /var/lib/security-toolkit/data
+      SECTOOLKIT_RESULTS_DIR: /var/lib/security-toolkit/results
+      SECTOOLKIT_CONFIG_DIR: /var/lib/security-toolkit/config
+      SECTOOLKIT_PLATFORM_DB: /var/lib/security-toolkit/data/platform.db
+      SECTOOLKIT_STATIC_DIR: /app/web/dist
+      SECTOOLKIT_LOG_LEVEL: ${SECTOOLKIT_LOG_LEVEL:-INFO}
+      SECTOOLKIT_LOG_FORMAT: json
+      SECURITY_TOOLKIT_ENCRYPTION_ACTIVE_KEY_ID: ${SECURITY_TOOLKIT_ENCRYPTION_ACTIVE_KEY_ID:-}
+      SECURITY_TOOLKIT_PLATFORM_ADMIN_TOKEN: ${SECURITY_TOOLKIT_PLATFORM_ADMIN_TOKEN:-}
+    volumes:
+      - sectoolkit_data:/var/lib/security-toolkit
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys, urllib.request; req = urllib.request.Request('http://127.0.0.1:8000/api/v1/readyz', headers={'X-Forwarded-Proto': 'https'}); resp = urllib.request.urlopen(req, timeout=4); sys.exit(0 if resp.status == 200 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  sectoolkit_data:
+  caddy_data:
+  caddy_config:

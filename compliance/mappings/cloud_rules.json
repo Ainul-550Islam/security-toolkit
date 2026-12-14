@@ -1,0 +1,56 @@
+{
+  "id": "cloud_rules",
+  "disclaimer": "Evidence mapping only — supports evidence for listed controls; not a certification.",
+  "mappings": [
+    {
+      "rule_id": "CLOUD-STORAGE-PUBLIC-001",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.AA", "PR.DS"],
+        "cis_controls_v8": ["CIS-3", "CIS-4"],
+        "soc2_tsc": ["CC6.1"],
+        "iso27001_2022_annex_a": ["A.5.15"]
+      }
+    },
+    {
+      "rule_id": "CLOUD-DB-PUBLIC-002",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.DS", "PR.PS"],
+        "cis_controls_v8": ["CIS-3", "CIS-12"],
+        "soc2_tsc": ["CC6.6"],
+        "iso27001_2022_annex_a": ["A.8.20"]
+      }
+    },
+    {
+      "rule_id": "CLOUD-NET-MGMT-OPEN-003",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.PS"],
+        "cis_controls_v8": ["CIS-4", "CIS-12"],
+        "soc2_tsc": ["CC6.6"],
+        "iso27001_2022_annex_a": ["A.8.20"]
+      }
+    },
+    {
+      "rule_id": "CLOUD-NET-ANY-OPEN-004",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.PS"],
+        "cis_controls_v8": ["CIS-12"],
+        "soc2_tsc": ["CC6.6"],
+        "iso27001_2022_annex_a": ["A.8.20"]
+      }
+    },
+    {
+      "rule_id": "CLOUD-ENCRYPTION-MISSING-005",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.DS"],
+        "cis_controls_v8": ["CIS-3"],
+        "soc2_tsc": ["CC6.7"],
+        "iso27001_2022_annex_a": ["A.8.24"]
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ __pycache__/
 .eggs/
 .installed.cfg
 pip-wheel-metadata/
+python/.cve_cache/
 
 # ---------------------------------------------------------------------------
 # Virtual environments
@@ -19,15 +20,15 @@ env/
 ENV/
 
 # ---------------------------------------------------------------------------
-# Secrets and credentials -- never commit any of these
+# Secrets, keys, and local dev TLS certificates -- never commit any of these
+# (Test keys/certs are generated at runtime into temporary directories.)
 # ---------------------------------------------------------------------------
 .env
 .env.*
 !.env.example
+.dev-certs/
 *.pem
 *.key
-!tests/fixtures/*.key
-!tests/fixtures/*.crt
 *.p12
 *.pfx
 *.jks
@@ -39,7 +40,7 @@ service-account*.json
 .netrc
 
 # ---------------------------------------------------------------------------
-# Runtime data: databases, evidence, generated keys
+# Runtime data: databases, scan output, evidence, generated keys
 # ---------------------------------------------------------------------------
 data/
 results/
@@ -49,9 +50,10 @@ results/
 *.db-shm
 *.sqlite
 *.sqlite3
+*.sqlite*
 
 # ---------------------------------------------------------------------------
-# Logs and reports
+# Logs and ad-hoc reports
 # ---------------------------------------------------------------------------
 *.log
 logs/
@@ -59,13 +61,17 @@ sample_audit.pdf
 sample_audit.html
 
 # ---------------------------------------------------------------------------
-# Build output
+# Build output & compiled binaries
 # ---------------------------------------------------------------------------
 build/
 dist/
+out/
 target/
 native/cpp/build/
 native/rust/target/
+rust/port_scanner
+rust/dir_fuzzer
+web/dist/
 *.so
 *.dylib
 *.dll
@@ -77,10 +83,12 @@ native/rust/target/
 # Web / Node
 # ---------------------------------------------------------------------------
 node_modules/
+web/node_modules/
 .next/
 .nuxt/
 coverage/
 .parcel-cache/
+.vite/
 
 # ---------------------------------------------------------------------------
 # Tooling caches

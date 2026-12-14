@@ -19,9 +19,8 @@ category, never by raw exception text.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from core.clock import Clock, SystemClock, utcnow_iso

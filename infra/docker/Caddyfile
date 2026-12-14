@@ -1,0 +1,13 @@
+{
+	auto_https off
+	admin off
+}
+
+:8443 {
+	tls /etc/caddy/certs/tls.crt /etc/caddy/certs/tls.key
+
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-For {remote_host}
+	}
+}

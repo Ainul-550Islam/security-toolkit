@@ -1,0 +1,43 @@
+{
+  "id": "container_k8s_iac_rules",
+  "disclaimer": "Evidence mapping only — supports evidence for listed controls; not a certification.",
+  "mappings": [
+    {
+      "rule_id": "IAC-SECRET-HARDCODED-001",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.AA", "PR.DS"],
+        "cis_controls_v8": ["CIS-3", "CIS-5"],
+        "soc2_tsc": ["CC6.1"],
+        "iso27001_2022_annex_a": ["A.5.15"]
+      }
+    },
+    {
+      "rule_id": "IAC-PUBLIC-STORAGE-002",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.DS"],
+        "cis_controls_v8": ["CIS-3"],
+        "soc2_tsc": ["CC6.1"]
+      }
+    },
+    {
+      "rule_id": "IAC-SG-ANY-OPEN-004",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.PS"],
+        "cis_controls_v8": ["CIS-12"],
+        "soc2_tsc": ["CC6.6"]
+      }
+    },
+    {
+      "rule_id": "IAC-IAM-WILDCARD-005",
+      "relationship": "supports_evidence_for",
+      "controls": {
+        "nist_csf_2_0": ["PR.AA"],
+        "cis_controls_v8": ["CIS-5"],
+        "soc2_tsc": ["CC6.1"]
+      }
+    }
+  ]
+}

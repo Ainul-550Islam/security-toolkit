@@ -1,0 +1,13 @@
+{
+  "id": "soc2_tsc",
+  "name": "SOC 2 Trust Services Criteria",
+  "version": "2017",
+  "disclaimer": "Evidence mapping only — not a certification, audit, or proof of compliance.",
+  "controls": [
+    { "id": "CC6.1", "family": "Logical Access", "title": "Logical Access Security", "title_verified": true, "description": "Restrict logical access to systems and data using authentication and authorization." },
+    { "id": "CC6.6", "family": "Logical Access", "title": "Boundary Protection", "title_verified": true, "description": "Protect external-facing boundaries and network entry points." },
+    { "id": "CC6.7", "family": "Logical Access", "title": "Data Transmission Protection", "title_verified": true, "description": "Protect data in transit using encryption." },
+    { "id": "CC7.1", "family": "System Operations", "title": "Vulnerability and Configuration Monitoring", "title_verified": true, "description": "Detect configuration drift and security vulnerabilities." },
+    { "id": "CC7.2", "family": "System Operations", "title": "Security Event Monitoring", "title_verified": true, "description": "Monitor system components for anomalies and security events." }
+  ]
+}

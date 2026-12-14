@@ -46,6 +46,8 @@ def register(router: ApiRouter) -> None:
 
     def list_current_tenant(request: HttpRequest, _params: dict[str, str]) -> HttpResponse:
         context = _context(request)
+        if request.context is None:
+            raise ApiException(ApiProblem(401, "authentication_required", "Authentication is required"))
         tenant_id = request.context.tenant_id
         services.authorization.require_org(context, tenant_id)
         organization = services.platform.org_get(tenant_id)

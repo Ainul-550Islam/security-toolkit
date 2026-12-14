@@ -13,7 +13,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 _KEY_RE = re.compile(r"^[!-~]{8,128}$")
@@ -56,11 +56,11 @@ class IdempotencyClaim:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _timestamp(value: datetime) -> str:
-    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def canonical_request_hash(value: Any) -> str:
@@ -235,7 +235,7 @@ class IdempotencyService:
                     return 0
                 marks = ",".join("?" for _ in ids)
                 cursor = connection.execute(
-                    f"DELETE FROM api_idempotency_records WHERE id IN ({marks}) "
+                    f"DELETE FROM api_idempotency_records WHERE id IN ({marks}) "  # noqa: S608 - marks is only ? placeholders
                     "AND expires_at<=?",
                     (*ids, now_text),
                 )

@@ -126,12 +126,12 @@ class SearchService:
 
     def _finding_rows(self, org_id: str, project_id: str, severity: str) -> list[Any]:
         if self.findings is not None:
-            return self.findings.list_findings(
+            return list(self.findings.list_findings(
                 org_id, project_id, severity=severity, limit=_SOURCE_LIMIT
-            )
-        return self.platform.finding_list(
+            ))
+        return list(self.platform.finding_list(
             project_id, severity=severity or None, limit=_SOURCE_LIMIT
-        )
+        ))
 
     def search(
         self,
@@ -291,7 +291,7 @@ class SearchService:
                 clauses.append("f.severity=?")
                 params.append(severity)
             rows = self.db.query(
-                "SELECT e.id, e.finding_id, e.evidence_type, e.url, "
+                "SELECT e.id, e.finding_id, e.evidence_type, e.url, "  # noqa: S608 - static clause, ?-bound
                 "e.detection_reason, e.captured_at FROM evidence e "
                 "JOIN findings f ON f.id=e.finding_id WHERE "
                 + " AND ".join(clauses)

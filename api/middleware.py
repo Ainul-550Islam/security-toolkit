@@ -10,8 +10,9 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 from api.errors import ApiException, ApiProblem, problem_from_exception
 from api.request_context import RequestContext

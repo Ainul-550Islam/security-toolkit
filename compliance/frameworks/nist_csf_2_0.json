@@ -1,0 +1,17 @@
+{
+  "id": "nist_csf_2_0",
+  "name": "NIST Cybersecurity Framework 2.0",
+  "version": "2.0",
+  "disclaimer": "Evidence mapping only — not a certification, audit, or proof of compliance.",
+  "controls": [
+    { "id": "GV.OC", "family": "Govern", "title": "Organizational Context", "title_verified": true, "description": "Understanding organizational mission, stakeholders, and legal/regulatory expectations." },
+    { "id": "ID.AM", "family": "Identify", "title": "Asset Management", "title_verified": true, "description": "Inventorying and managing physical, software, and cloud assets." },
+    { "id": "ID.RA", "family": "Identify", "title": "Risk Assessment", "title_verified": true, "description": "Identifying vulnerabilities, threats, and likelihood/impact of adverse events." },
+    { "id": "PR.AA", "family": "Protect", "title": "Identity Management, Authentication, and Access Control", "title_verified": true, "description": "Limiting access to authorized users, processes, and devices." },
+    { "id": "PR.DS", "family": "Protect", "title": "Data Security", "title_verified": true, "description": "Protecting data at rest and in transit against unauthorized disclosure." },
+    { "id": "PR.PS", "family": "Protect", "title": "Platform Security", "title_verified": true, "description": "Hardening hardware, software, and cloud platforms." },
+    { "id": "DE.CM", "family": "Detect", "title": "Continuous Monitoring", "title_verified": true, "description": "Monitoring systems and assets to detect anomalous activity." },
+    { "id": "RS.MA", "family": "Respond", "title": "Incident Management", "title_verified": true, "description": "Managing detected security incidents through triage and containment." },
+    { "id": "RC.RP", "family": "Recover", "title": "Incident Recovery Plan Execution", "title_verified": true, "description": "Restoring affected capabilities after a security incident." }
+  ]
+}

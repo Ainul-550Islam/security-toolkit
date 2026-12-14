@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://security-toolkit.local/schemas/v1/brand.schema.json",
+  "title": "BrandProfile",
+  "description": "Tenant-scoped white-label branding profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["display_name", "primary_color", "secondary_color", "footer_text", "report_disclaimer", "has_logo", "version"],
+  "properties": {
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Tenant display name." },
+    "primary_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Primary hex color." },
+    "secondary_color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Secondary hex color." },
+    "footer_text": { "type": "string", "maxLength": 200, "description": "Report footer text." },
+    "support_contact": { "type": "string", "maxLength": 120, "description": "Support contact string." },
+    "report_disclaimer": { "type": "string", "minLength": 10, "maxLength": 500, "description": "Mandatory no-certification disclaimer." },
+    "has_logo": { "type": "boolean", "description": "Whether a validated PNG/JPEG logo is configured." },
+    "version": { "type": "integer", "minimum": 1, "description": "Monotonic profile version." }
+  }
+}

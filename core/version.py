@@ -15,11 +15,10 @@ APP_TITLE: Final[str] = "SecuToolkit"
 
 # Semantic version of the Python application layer.
 #
-# PART 01 establishes the foundation layer; the existing security phases
-# (1-13) shipped before this versioning scheme existed, so the foundation
-# starts its own explicit series rather than retroactively claiming one.
+# PART 01 established 0.1.0; 0.2.0 marks the sell-readiness hygiene,
+# deployability, active-testing gating and claim-consistency release.
 VERSION_MAJOR: Final[int] = 0
-VERSION_MINOR: Final[int] = 1
+VERSION_MINOR: Final[int] = 2
 VERSION_PATCH: Final[int] = 0
 VERSION: Final[str] = f"{VERSION_MAJOR}.{VERSION_MINOR}.{VERSION_PATCH}"
 

@@ -192,10 +192,14 @@ class Settings:
     tls_required: bool = True
     debug: bool = False
     allow_insecure_bind: bool = False
+    # Opt-in only: trust X-Forwarded-Proto exclusively from loopback reverse
+    # proxies (127.0.0.1 / ::1) when TLS terminates at a local ingress proxy.
+    trust_proxy_headers: bool = False
 
     # --- Paths ------------------------------------------------------------
     workspace_root: Path = field(default_factory=lambda: REPO_ROOT)
     data_dir: Path = field(default_factory=lambda: REPO_ROOT / "data")
+    static_dir: Path | None = None
 
     # --- Logging ----------------------------------------------------------
     log_level: str = "INFO"
@@ -337,6 +341,8 @@ def load_settings(
     data_dir = Path(
         get_str(f"{p}DATA_DIR", default=str(workspace / "data"), env=source)
     ).expanduser()
+    static_dir_raw = get_str(f"{p}STATIC_DIR", default="", env=source)
+    static_dir = Path(static_dir_raw).expanduser() if static_dir_raw else None
 
     settings = Settings(
         environment=environment,
@@ -350,8 +356,12 @@ def load_settings(
         allow_insecure_bind=get_bool(
             f"{p}ALLOW_INSECURE_BIND", default=False, env=source
         ),
+        trust_proxy_headers=get_bool(
+            f"{p}TRUST_PROXY_HEADERS", default=False, env=source
+        ),
         workspace_root=workspace,
         data_dir=data_dir,
+        static_dir=static_dir,
         log_level=get_str(
             f"{p}LOG_LEVEL",
             default="INFO",

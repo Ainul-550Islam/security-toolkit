@@ -77,7 +77,7 @@ class RiskService:
             clauses.append("first_detected<=?")
             params.append(cutoff)
         rows = self.db.query(
-            "SELECT category, severity, risk_score FROM findings WHERE "
+            "SELECT category, severity, risk_score FROM findings WHERE "  # noqa: S608 - static clause, ?-bound
             + " AND ".join(clauses)
             + " ORDER BY last_detected DESC, id LIMIT ?",
             tuple(params + [_CATEGORY_SAMPLE_MAX]),
@@ -97,7 +97,7 @@ class RiskService:
             entry["risk_total"] += score
             severity = str(row.get("severity") or "unknown")[:32]
             entry["by_severity"][severity] += 1
-        result = []
+        result: list[dict[str, Any]] = []
         for category, value in buckets.items():
             count = int(value["count"])
             total = float(value["risk_total"])
@@ -108,7 +108,12 @@ class RiskService:
                 "persisted_risk_average": round(total / max(1, count), 1),
                 "by_severity": dict(sorted(value["by_severity"].items())),
             })
-        result.sort(key=lambda item: (-item["persisted_risk_total"], item["category"].casefold()))
+        result.sort(
+            key=lambda item: (
+                -float(item["persisted_risk_total"]),
+                str(item["category"]).casefold(),
+            )
+        )
         return {
             "data": result[:limit],
             "source": "persisted_findings",
@@ -205,7 +210,7 @@ class RiskService:
             score = int(row.get("risk_score") or 0)
         except (TypeError, ValueError, OverflowError):
             score = 0
-        return redact.redact({
+        return dict(redact.redact({
             "finding_id": finding_id,
             "project_id": str(row.get("project_id", "")),
             "risk_score": max(0, min(100, score)),
@@ -215,7 +220,7 @@ class RiskService:
             "factors": factors[:100],
             "source": "persisted_finding",
             "recalculated": False,
-        })
+        }))
 
     def recalculate_finding(self, org_id: str, finding_id: str) -> dict[str, Any]:
         """Re-evaluate one persisted finding using the canonical versioned engine.
@@ -230,13 +235,13 @@ class RiskService:
             evaluation = self.correlation.evaluate(row)
         except Exception:
             raise errors.PersistenceError("persisted finding risk could not be evaluated") from None
-        return redact.redact({
+        return dict(redact.redact({
             "finding_id": finding_id,
             "project_id": str(row.get("project_id", "")),
             **evaluation,
             "source": "persisted_finding_and_asset_context",
             "recalculated": True,
-        })
+        }))
 
     def record_snapshot(self, org_id: str, finding_id: str, *, force: bool = False) -> dict[str, Any]:
         """Persist one canonical risk change-point snapshot for an owned finding."""
@@ -245,7 +250,7 @@ class RiskService:
             raise errors.ConfigurationError("risk snapshot service is unavailable")
         evaluation = self.recalculate_finding(org_id, finding_id)
         asset_context = self.correlation._asset_ctx(str(row.get("asset_id") or ""))
-        return self.snapshots.record(
+        return dict(self.snapshots.record(
             finding_id,
             project_id=str(row.get("project_id", "")),
             risk_score=int(evaluation["risk_score"]),
@@ -257,7 +262,7 @@ class RiskService:
             calc_version=str(evaluation.get("calc_version", "risk-v1")),
             factors=list(evaluation.get("risk_factors", [])),
             force=force,
-        )
+        ))
 
     def snapshot_history(self, org_id: str, finding_id: str, *, limit: int = 200) -> list[dict[str, Any]]:
         self._finding(org_id, finding_id)
@@ -265,7 +270,7 @@ class RiskService:
             raise errors.ConfigurationError("risk snapshot service is unavailable")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise errors.ValidationError("risk history limit is outside the allowed range")
-        return self.snapshots.history(finding_id, limit=limit)
+        return list(self.snapshots.history(finding_id, limit=limit))
 
 
 __all__ = ["RiskService"]

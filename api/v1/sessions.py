@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import redact
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec

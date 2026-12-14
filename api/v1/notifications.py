@@ -14,7 +14,6 @@ from api.errors import ApiException, ApiProblem, validation_problem
 from api.middleware import HttpRequest, HttpResponse
 from api.router import ApiRouter, RouteSpec
 
-
 _SETTING_FIELDS = frozenset({
     "email_enabled", "email_to", "webhook_enabled", "webhook_url",
     "webhook_secret", "keep_secret",

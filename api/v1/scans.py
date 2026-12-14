@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any
 
 import models
+
 from api.errors import ApiException, ApiProblem, validation_problem
 from api.idempotency import IdempotencyStore
 from api.middleware import HttpRequest, HttpResponse
@@ -402,7 +404,7 @@ def register(router: ApiRouter) -> None:
                 else:
                     idempotency.fail(claim)
             except Exception:
-                pass
+                logging.getLogger("security_toolkit.api").debug("Failed to release scan idempotency claim")
             if scan is not None:
                 try:
                     current = services.platform.scan_get(scan.id)
@@ -412,7 +414,7 @@ def register(router: ApiRouter) -> None:
                         )
                         services.platform.scan_transition(scan.id, "failed")
                 except Exception:
-                    pass
+                    logging.getLogger("security_toolkit.api").debug("Failed to mark aborted scan failed")
             raise
         return HttpResponse(202, response_body, headers=[("Location", "/api/v1/scans/" + scan.id)])
 

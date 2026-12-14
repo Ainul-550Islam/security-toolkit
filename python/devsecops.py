@@ -651,11 +651,9 @@ def _ignored_by_required_rules(relative: str, gitignore: str) -> bool:
     lines = {line.strip() for line in gitignore.splitlines() if line.strip()}
     path = relative.replace("\\", "/")
     name = Path(path).name
-    for directory_rule in ("data/", "results/", "logs/"):
+    for directory_rule in ("data/", "results/", "logs/", ".dev-certs/"):
         if path.startswith(directory_rule):
             return directory_rule in lines
-    if path == "tests/fixtures/p8test.key":
-        return "!tests/fixtures/*.key" in lines and "*.key" in lines
     if path in ("rust/dir_fuzzer", "rust/port_scanner"):
         return path in lines
     for pattern in ("*.key", "*.pem", "*.p12", "*.pfx", "*.jks", "*.db",
@@ -675,13 +673,15 @@ def _artifact_hygiene_check(root: Path) -> dict:
     except OSError:
         gitignore = ""
     required_rules = (
-        ".env", "data/", "results/", "*.key", "*.pem", "*.db",
+        ".env", "data/", "results/", ".dev-certs/", "*.key", "*.pem", "*.db",
         "*.sqlite3", "*.log", "build/", "target/", "node_modules/",
-        "__pycache__", "!tests/fixtures/*.key",
-        "rust/dir_fuzzer", "rust/port_scanner",
+        "__pycache__/", "rust/dir_fuzzer", "rust/port_scanner",
     )
     lines = {line.strip() for line in gitignore.splitlines() if line.strip()}
-    missing_rules = [rule for rule in required_rules if rule not in lines]
+    missing_rules = [
+        rule for rule in required_rules
+        if rule not in lines and rule.rstrip("/") not in lines
+    ]
     offenders = []
     runtime_keys = 0
     test_keys = 0
@@ -700,10 +700,8 @@ def _artifact_hygiene_check(root: Path) -> dict:
             lower = filename.lower()
             is_key = Path(lower).suffix in {".key", ".pem", ".p12", ".pfx", ".jks"}
             if is_key:
-                if rel.startswith("data/"):
+                if rel.startswith(("data/", ".dev-certs/")):
                     runtime_keys += 1
-                elif rel == "tests/fixtures/p8test.key":
-                    test_keys += 1
                 elif not _ignored_by_required_rules(rel, gitignore):
                     offenders.append(rel)
             if lower == ".env" and rel == ".env":
@@ -726,8 +724,6 @@ def _artifact_hygiene_check(root: Path) -> dict:
                     generated_ignored += 1
                 else:
                     offenders.append(rel)
-    if not (root / "tests/fixtures/p8test.key").is_file():
-        offenders.append("tests/fixtures/p8test.key:allowlisted_test_fixture_missing")
     if missing_rules:
         status, reason = "FAIL", "required_ignore_rules_missing"
     elif offenders:

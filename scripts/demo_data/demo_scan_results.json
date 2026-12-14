@@ -1,0 +1,89 @@
+{
+  "tool": "SecuAudit",
+  "version": "1.0",
+  "target": "http://demo-portal.example.invalid",
+  "scan_date": "2026-01-15T00:00:00Z",
+  "score": 7.0,
+  "grade": "F",
+  "active_findings": 10,
+  "findings": [
+    {
+      "id": "FILE--ENV",
+      "title": "[DEMO DATA] Sensitive file exposed: .env",
+      "severity": "Critical",
+      "evidence": "GET .env -> HTTP 200 (27 bytes)",
+      "remediation": "Environment file exposed \u2014 may contain DB passwords, API keys and the Django SECRET_KEY. Remove from web root and block via server config (location ~ /\\.env { deny all; })."
+    },
+    {
+      "id": "HDR-STRICT-TRANS",
+      "title": "[DEMO DATA] Missing security header: Strict-Transport-Security",
+      "severity": "High",
+      "evidence": "Header 'Strict-Transport-Security' not present in response",
+      "remediation": "HSTS is missing. Browsers may still contact the site over plain HTTP, allowing downgrade/SSL-stripping attacks. Add: Strict-Transport-Security: max-age=31536000; includeSubDomains; preload"
+    },
+    {
+      "id": "HTTP-NOT-TLS",
+      "title": "[DEMO DATA] Target served over plain HTTP",
+      "severity": "High",
+      "evidence": "The primary URL uses http:// \u2014 all traffic is unencrypted.",
+      "remediation": "Redirect all HTTP traffic to HTTPS (301) and set HSTS."
+    },
+    {
+      "id": "HDR-CONTENT-SECU",
+      "title": "[DEMO DATA] Missing security header: Content-Security-Policy",
+      "severity": "Medium",
+      "evidence": "Header 'Content-Security-Policy' not present in response",
+      "remediation": "CSP is missing. Without a Content-Security-Policy, the page can load/execute arbitrary scripts, greatly amplifying XSS and data-injection attacks. Add a policy (start with: default-src 'self'; then tighten it)."
+    },
+    {
+      "id": "HDR-X-CONTENT-TY",
+      "title": "[DEMO DATA] Missing security header: X-Content-Type-Options",
+      "severity": "Medium",
+      "evidence": "Header 'X-Content-Type-Options' not present in response",
+      "remediation": "X-Content-Type-Options is missing. Set: X-Content-Type-Options: nosniff to prevent MIME-sniffing attacks."
+    },
+    {
+      "id": "HDR-X-FRAME-OPTI",
+      "title": "[DEMO DATA] Missing security header: X-Frame-Options",
+      "severity": "Medium",
+      "evidence": "Header 'X-Frame-Options' not present in response",
+      "remediation": "X-Frame-Options (or CSP frame-ancestors) is missing, exposing the site to clickjacking. Set: X-Frame-Options: DENY (or SAMEORIGIN)."
+    },
+    {
+      "id": "HDR-REFERRER-POL",
+      "title": "[DEMO DATA] Missing security header: Referrer-Policy",
+      "severity": "Low",
+      "evidence": "Header 'Referrer-Policy' not present in response",
+      "remediation": "Referrer-Policy is missing. Full or partial URLs may leak to third parties. Set: strict-origin-when-cross-origin."
+    },
+    {
+      "id": "HDR-PERMISSIONS-",
+      "title": "[DEMO DATA] Missing security header: Permissions-Policy",
+      "severity": "Low",
+      "evidence": "Header 'Permissions-Policy' not present in response",
+      "remediation": "Permissions-Policy is missing. Browser features (camera, mic, geolocation) stay enabled by default. Explicitly deny what you do not use."
+    },
+    {
+      "id": "HDR-CROSS-ORIGIN",
+      "title": "[DEMO DATA] Missing security header: Cross-Origin-Opener-Policy",
+      "severity": "Low",
+      "evidence": "Header 'Cross-Origin-Opener-Policy' not present in response",
+      "remediation": "COOP is missing. Cross-origin windows can retain a reference to your page window (Spectre-class risk). Set: Cross-Origin-Opener-Policy: same-origin."
+    },
+    {
+      "id": "INFO-SERVER",
+      "title": "[DEMO DATA] Technology disclosure via server header",
+      "severity": "Low",
+      "evidence": "server: SimpleHTTP/0.6 Python/3.13.18",
+      "remediation": "Remove or obfuscate the header, or upgrade outdated versions it advertises."
+    }
+  ],
+  "summary": {
+    "Medium": 3,
+    "High": 2,
+    "Low": 4,
+    "Critical": 1
+  },
+  "disclaimer": "This assessment was performed against the target provided by the client/publisher with authorization. Findings reflect the state of the target at scan time only.",
+  "demo_banner": "DEMO DATA \u2014 Real output produced by `python3 main.py web` (python/web_security_audit.py) against an offline loopback SimpleHTTPRequestHandler sample server (loopback address normalized to http://demo-portal.example.invalid)."
+}

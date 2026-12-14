@@ -57,7 +57,7 @@ def metadata(service: CapabilityService) -> tuple[int, dict[str, Any]]:
 
 def version_endpoint() -> tuple[int, dict[str, Any]]:
     """Version information only. Requires no service instance."""
-    body = version_info()
+    body: dict[str, Any] = dict(version_info())
     body["build_identity"] = _build_identity()
     _validate_public_payload(body)
     return HTTP_OK, body

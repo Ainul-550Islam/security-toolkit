@@ -96,7 +96,7 @@ class FindingService:
             clauses.append("lifecycle=?")
             params.append(lifecycle)
         rows = self.db.query(
-            "SELECT * FROM findings WHERE " + " AND ".join(clauses)
+            "SELECT * FROM findings WHERE " + " AND ".join(clauses)  # noqa: S608 - static clause, ?-bound
             + " ORDER BY last_detected DESC, id LIMIT ? OFFSET ?",
             tuple(params + [limit, offset]),
             limit=limit,
@@ -184,7 +184,7 @@ class FindingService:
         assigned = self.remediation.assign(
             ticket["id"], "user", owner_id, actor=actor, org_id=org_id
         )
-        return assigned
+        return dict(assigned)
 
     def remediation_link(self, org_id: str, finding_id: str) -> dict[str, Any] | None:
         finding = self._finding(org_id, finding_id)
@@ -204,13 +204,13 @@ class FindingService:
             return []
         if type(limit) is not int or not 1 <= limit <= 500:
             raise errors.ValidationError("finding observation limit is outside the allowed range")
-        return self.correlation.observations(finding.id, limit=limit)
+        return list(self.correlation.observations(finding.id, limit=limit))
 
     def evidence_list(self, org_id: str, finding_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         finding = self._finding(org_id, finding_id)
         if type(limit) is not int or not 1 <= limit <= 500:
             raise errors.ValidationError("finding evidence limit is outside the allowed range")
-        return self.platform.evidence_list(finding.id, limit=limit)
+        return list(self.platform.evidence_list(finding.id, limit=limit))
 
 
 __all__ = ["FindingService"]

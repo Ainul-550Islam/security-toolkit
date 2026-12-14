@@ -1,37 +1,203 @@
-"""Tenant-scoped evidence references, integrity metadata, and safe retrieval.
+"""Safe customer evidence metadata, export, and hash-chained validation reports.
 
-The platform currently persists bounded finding evidence metadata and report
-payload snapshots; it does not store binary evidence artifacts. This service
-therefore returns honest integrity/download states and never opens caller-
-provided paths or fabricates content.
+Customer responses expose redacted metadata, integrity hashes, and governed API
+download references. Storage locations, raw blob coordinates, filesystem paths,
+account identifiers, and unredacted request/response material stay inside the
+service boundary.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
+from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import quote
 
-from .customer_resource_service import _domain_module
+from config.logging import redact_mapping, redact_text as log_redact_text
+from core.clock import utcnow_iso
+from core.version import VERSION
+from services.cloud_common import ProviderValidationResult
+from services.customer_resource_service import _domain_module
 
-errors = _domain_module("errors")
-models = _domain_module("models")
+domain_errors = _domain_module("errors")
 redact = _domain_module("redact")
-store = _domain_module("store")
 
-_MAX_LIMIT = 100
-_MAX_WINDOW = 500
-_MAX_OFFSET = 100_000
-_INTEGRITY_FIELDS = (
-    "id", "finding_id", "evidence_type", "url", "method", "status_code",
-    "request_snippet", "response_snippet", "detection_reason", "scanner",
-    "rule_id", "captured_at",
+_EXPORTABLE_COLUMNS = (
+    "id",
+    "finding_id",
+    "evidence_type",
+    "url",
+    "method",
+    "status_code",
+    "request_excerpt",
+    "response_excerpt",
+    "detection_reason",
+    "scanner",
+    "rule_id",
+    "captured_at",
 )
-_EVIDENCE_COLUMNS = tuple("e." + field for field in _INTEGRITY_FIELDS)
+_METADATA_MAX_EXCERPT = 500
+_EXPORT_MAX_EXCERPT = 4096
+_EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9_.~-]{1,128}$")
+_AWS_ARN_RE = re.compile(r"\barn:aws[a-zA-Z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{12}:[^\s\"']+")
+_AWS_ACCOUNT_RE = re.compile(r"\b\d{12}\b")
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}\b")
+
+
+def _scrub_identifiers(text: str) -> str:
+    """Scrub secrets plus cloud account IDs, ARNs, UUIDs, and emails from text."""
+    step = log_redact_text(redact.redact_text(str(text or "")))
+    step = _AWS_ARN_RE.sub("[REDACTED_ARN]", step)
+    step = _AWS_ACCOUNT_RE.sub("[REDACTED_ACCOUNT]", step)
+    step = _UUID_RE.sub("[REDACTED_UUID]", step)
+    step = _EMAIL_RE.sub("[REDACTED_EMAIL]", step)
+    return step
+
+
+def _canonical_json_bytes(payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8", "strict")
+
+
+def verify_validation_chain(entries: Sequence[Mapping[str, Any]]) -> bool:
+    """Verify hash-chain links produced by :func:`export_validation_report`."""
+    prev_hash = "GENESIS"
+    for expected_index, item in enumerate(entries):
+        if int(item.get("index", -1)) != expected_index:
+            return False
+        if str(item.get("prev_hash", "")) != prev_hash:
+            return False
+        entry_body = item.get("entry")
+        if not isinstance(entry_body, Mapping):
+            return False
+        computed = hashlib.sha256(
+            _canonical_json_bytes({
+                "index": expected_index,
+                "prev_hash": prev_hash,
+                "entry": dict(entry_body),
+            })
+        ).hexdigest()
+        if str(item.get("entry_hash", "")) != computed:
+            return False
+        prev_hash = computed
+    return True
+
+
+def export_validation_report(
+    results: Sequence[ProviderValidationResult | Mapping[str, Any]],
+    *,
+    generated_at: str = "",
+    environment: str = "validation",
+) -> dict[str, Any]:
+    """Bundle ``ProviderValidationResult`` items into a redacted, hash-chained report."""
+    timestamp = str(generated_at or "").strip()[:40] or utcnow_iso()
+    safe_env = _scrub_identifiers(str(environment or "validation"))[:32] or "validation"
+
+    chained_entries: list[dict[str, Any]] = []
+    state_counts: dict[str, int] = {}
+    prev_hash = "GENESIS"
+
+    for index, raw_item in enumerate(list(results)[:100]):
+        normalized = (
+            raw_item.to_dict()
+            if isinstance(raw_item, ProviderValidationResult)
+            else dict(raw_item)
+        )
+        scrubbed_map = redact_mapping(redact.redact(normalized))
+        clean_entry: dict[str, Any] = {
+            "provider": _scrub_identifiers(str(scrubbed_map.get("provider", "unknown")))[:64],
+            "state": str(scrubbed_map.get("state", "UNAVAILABLE")).upper()[:32],
+            "account_hash": _scrub_identifiers(str(scrubbed_map.get("account_hash", "")))[:64],
+            "regions_checked": [
+                _scrub_identifiers(str(r))[:64]
+                for r in list(scrubbed_map.get("regions_checked", []) or [])[:32]
+            ],
+            "permissions_missing": [
+                _scrub_identifiers(str(p))[:128]
+                for p in list(scrubbed_map.get("permissions_missing", []) or [])[:32]
+            ],
+            "error_code": _scrub_identifiers(str(scrubbed_map.get("error_code", "")))[:64],
+            "checked_at": str(scrubbed_map.get("checked_at") or timestamp)[:40],
+            "latency_ms": max(0, int(scrubbed_map.get("latency_ms", 0) or 0)),
+        }
+        state = clean_entry["state"]
+        state_counts[state] = state_counts.get(state, 0) + 1
+        entry_hash = hashlib.sha256(
+            _canonical_json_bytes({
+                "index": index,
+                "prev_hash": prev_hash,
+                "entry": clean_entry,
+            })
+        ).hexdigest()
+        chained_entries.append({
+            "index": index,
+            "prev_hash": prev_hash,
+            "entry": clean_entry,
+            "entry_hash": entry_hash,
+        })
+        prev_hash = entry_hash
+
+    report_body: dict[str, Any] = {
+        "schema_version": "1.0",
+        "kind": "provider_validation_report",
+        "version": VERSION,
+        "environment": safe_env,
+        "generated_at": timestamp,
+        "count": len(chained_entries),
+        "states": dict(sorted(state_counts.items())),
+        "chain_genesis": "GENESIS",
+        "chain_head": prev_hash,
+        "entries": chained_entries,
+    }
+    bundle_sha256 = hashlib.sha256(_canonical_json_bytes(report_body)).hexdigest()
+    report_body["bundle_sha256"] = bundle_sha256
+
+    lines: list[str] = [
+        "# Provider Validation Evidence Report",
+        "",
+        f"- **Generated (UTC):** `{timestamp}`",
+        f"- **Toolkit Version:** `{VERSION}`",
+        f"- **Environment:** `{safe_env}`",
+        f"- **Entries:** `{len(chained_entries)}`",
+        f"- **Chain Head (SHA-256):** `{prev_hash}`",
+        f"- **Bundle Digest (SHA-256):** `{bundle_sha256}`",
+        "",
+        "| # | Provider | State | Account Hash | Regions Checked | Permissions Missing | Error Code | Latency (ms) | Entry Hash |",
+        "|---|---|---|---|---|---|---|---:|---|",
+    ]
+    for item in chained_entries:
+        entry = item["entry"]
+        regions_str = ", ".join(entry["regions_checked"]) or "—"
+        missing_str = ", ".join(entry["permissions_missing"]) or "—"
+        err_str = entry["error_code"] or "—"
+        acct_str = entry["account_hash"] or "—"
+        short_hash = str(item["entry_hash"])[:16]
+        lines.append(
+            f"| {item['index']} | `{entry['provider']}` | **{entry['state']}** | "
+            f"`{acct_str}` | `{regions_str}` | `{missing_str}` | `{err_str}` | "
+            f"{entry['latency_ms']} | `{short_hash}…` |"
+        )
+    lines.append("")
+    markdown = "\n".join(lines)
+
+    return {
+        "report": report_body,
+        "markdown": markdown,
+        "chain_head": prev_hash,
+        "bundle_sha256": bundle_sha256,
+    }
 
 
 class EvidenceService:
-    """Read and export safe evidence references from existing domain stores."""
+    """Tenant-enforced read/export service over canonical ``evidence`` rows."""
 
     def __init__(
         self,
@@ -47,328 +213,168 @@ class EvidenceService:
         self.compliance_engine = compliance_engine
         self.retention = retention
 
-    def _project(self, org_id: str, project_id: str) -> Any:
-        if not org_id or not project_id:
-            raise errors.ValidationError("tenant and project scope are required")
-        try:
-            project = self.platform.project_get(project_id)
-        except errors.NotFoundError:
-            raise errors.NotFoundError("project not found") from None
-        if project.org_id != org_id:
-            raise errors.NotFoundError("project not found")
-        return project
-
-    @staticmethod
-    def _page(limit: int, offset: int) -> tuple[int, int]:
-        if type(limit) is not int or not 1 <= limit <= _MAX_LIMIT:
-            raise errors.ValidationError("evidence page limit is outside the allowed range")
-        if type(offset) is not int or not 0 <= offset < _MAX_WINDOW:
-            raise errors.ValidationError("evidence page offset is outside the allowed range")
-        if offset + limit > _MAX_WINDOW:
-            raise errors.ValidationError("evidence result window is limited")
-        return limit, offset
-
-    @staticmethod
-    def _integrity_hash(row: dict[str, Any]) -> str:
-        """Hash the canonical persisted evidence fields without exposing them.
-
-        This is a deterministic SHA-256 digest computed from the record as
-        read. The repository does not persist an independent evidence digest,
-        so this value is not presented as a tamper-evident stored checksum.
-        """
-        canonical_record = {
-            field: str(row.get(field) or "")
-            for field in _INTEGRITY_FIELDS
-        }
-        canonical = json.dumps(
-            canonical_record,
-            sort_keys=True,
-            ensure_ascii=True,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("ascii")
-        return hashlib.sha256(canonical).hexdigest()
-
-    @staticmethod
-    def _safe_record(row: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "id": str(row.get("id", "")),
-            "finding_id": str(row.get("finding_id", "")),
-            "evidence_type": str(redact.redact_text(row.get("evidence_type", "")))[:64],
-            "url": str(redact.redact_text(row.get("url", "")))[:2048],
-            "method": str(row.get("method", ""))[:16],
-            "status_code": str(row.get("status_code", ""))[:16],
-            "detection_reason": str(redact.redact_text(row.get("detection_reason", "")))[:500],
-            "scanner": str(redact.redact_text(row.get("scanner", "")))[:128],
-            "rule_id": str(redact.redact_text(row.get("rule_id", "")))[:128],
-            "captured_at": str(row.get("captured_at", ""))[:64],
-            "integrity_reference": {
-                "record_id": str(row.get("id", "")),
-                "algorithm": "sha256",
-                "sha256": EvidenceService._integrity_hash(row),
-                "scope": "canonical_persisted_evidence_fields",
-                "hash_status": "COMPUTED_AT_READ",
-                "hash_persisted": False,
-            },
-            "download": {
-                "status": "NOT_AVAILABLE",
-                "reason": "binary_evidence_store_not_configured",
-            },
-        }
-
     def list_finding_evidence(
         self,
         org_id: str,
         finding_id: str,
         *,
         limit: int = 50,
-        offset: int = 0,
     ) -> dict[str, Any]:
-        if type(limit) is not int or not 1 <= limit <= _MAX_LIMIT:
-            raise errors.ValidationError("evidence page limit is outside the allowed range")
-        if type(offset) is not int or not 0 <= offset <= _MAX_OFFSET:
-            raise errors.ValidationError("evidence page offset is outside the allowed range")
-        finding_rows = self.db.query(
-            "SELECT f.id FROM findings f JOIN projects p ON p.id=f.project_id "
-            "WHERE f.id=? AND p.org_id=? LIMIT 1",
-            (finding_id, org_id),
-            limit=1,
-        )
-        if not finding_rows:
-            raise errors.NotFoundError("finding not found")
+        tenant = _require_org_id(org_id)
+        if not 1 <= limit <= 100:
+            raise domain_errors.ValidationError("limit must be between 1 and 100")
+        finding = self._require_tenant_finding(tenant, finding_id)
         rows = self.db.query(
-            "SELECT " + ", ".join(_INTEGRITY_FIELDS) + " FROM evidence "
-            "WHERE finding_id=? ORDER BY captured_at DESC, id LIMIT ? OFFSET ?",
-            (finding_id, limit, offset),
-            limit=limit,
-        )
-        return {
-            "data": [self._safe_record(dict(row)) for row in rows],
-            "count": len(rows),
-            "limit": limit,
-            "offset": offset,
-            "truncated": len(rows) == limit,
-            "download_state": "NOT_AVAILABLE",
-        }
-
-    def get_evidence(self, org_id: str, evidence_id: str) -> dict[str, Any]:
-        columns = ", ".join("e." + field for field in _INTEGRITY_FIELDS)
-        rows = self.db.query(
-            "SELECT " + columns + " FROM evidence e "
+            "SELECT e.* FROM evidence e "
             "JOIN findings f ON f.id=e.finding_id "
             "JOIN projects p ON p.id=f.project_id "
-            "WHERE e.id=? AND p.org_id=? LIMIT 1",
-            (evidence_id, org_id),
+            "WHERE p.org_id=? AND e.finding_id=? "
+            "ORDER BY e.captured_at DESC, e.id LIMIT ?",
+            (tenant, finding.id, limit),
+            limit=limit,
+        )
+        items = [_metadata_view(row) for row in rows]
+        return {"data": items, "count": len(items), "limit": limit}
+
+    def get_evidence(self, org_id: str, evidence_id: str) -> dict[str, Any]:
+        row = self._require_tenant_evidence(_require_org_id(org_id), evidence_id)
+        return _metadata_view(row)
+
+    def export_evidence(
+        self,
+        org_id: str,
+        evidence_id: str,
+        *,
+        actor: str = "api",
+    ) -> tuple[bytes, dict[str, str]]:
+        tenant = _require_org_id(org_id)
+        row = self._require_tenant_evidence(tenant, evidence_id)
+        payload = _export_payload(row)
+        encoded = json.dumps(
+            payload,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8", "strict")
+        digest = hashlib.sha256(encoded).hexdigest()
+        safe_id = str(payload["id"]) if _EVIDENCE_ID_RE.fullmatch(str(payload["id"])) else "evidence"
+        self.platform.audit(
+            "data.exported",
+            actor=actor,
+            org_id=tenant,
+            project_id=str(row.get("project_id", "")),
+            object_type="evidence",
+            object_id=str(payload["id"]),
+            metadata={
+                "format": "json",
+                "byte_size": len(encoded),
+                "sha256": digest,
+            },
+        )
+        headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="evidence-{safe_id[:64]}.json"',
+            "Cache-Control": "no-store",
+            "X-Content-SHA256": digest,
+        }
+        return encoded, headers
+
+    def export_validation_report(
+        self,
+        results: Sequence[ProviderValidationResult | Mapping[str, Any]],
+        *,
+        generated_at: str = "",
+        environment: str = "validation",
+    ) -> dict[str, Any]:
+        """Instance convenience wrapper around :func:`export_validation_report`."""
+        return export_validation_report(
+            results,
+            generated_at=generated_at,
+            environment=environment,
+        )
+
+    def _require_tenant_finding(self, org_id: str, finding_id: str) -> Any:
+        rows = self.db.query(
+            "SELECT f.id FROM findings f "
+            "JOIN projects p ON p.id=f.project_id "
+            "WHERE p.org_id=? AND f.id=? LIMIT 1",
+            (org_id, str(finding_id or "")),
             limit=1,
         )
         if not rows:
-            raise errors.NotFoundError("evidence not found")
-        return self._safe_record(dict(rows[0]))
+            raise domain_errors.NotFoundError("Resource not found")
+        return self.platform.finding_get(str(rows[0]["id"]))
 
-    def list_scan_evidence(
-        self,
-        org_id: str,
-        scan_id: str,
-        *,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict[str, Any]:
-        limit, offset = self._page(limit, offset)
+    def _require_tenant_evidence(self, org_id: str, evidence_id: str) -> dict[str, Any]:
         rows = self.db.query(
-            "SELECT " + ", ".join(_EVIDENCE_COLUMNS) + " FROM evidence e "
+            "SELECT e.*, f.project_id FROM evidence e "
             "JOIN findings f ON f.id=e.finding_id "
-            "JOIN scans s ON s.id=f.scan_id "
-            "JOIN projects p ON p.id=s.project_id "
-            "WHERE s.id=? AND p.org_id=? "
-            "ORDER BY e.captured_at DESC, e.id LIMIT ? OFFSET ?",
-            (scan_id, org_id, limit + 1, offset),
-            limit=limit + 1,
-        )
-        if not rows and not self.db.query(
-            "SELECT s.id FROM scans s JOIN projects p ON p.id=s.project_id "
-            "WHERE s.id=? AND p.org_id=? LIMIT 1",
-            (scan_id, org_id),
-            limit=1,
-        ):
-            raise errors.NotFoundError("scan not found")
-        truncated = len(rows) > limit
-        page = rows[:limit]
-        return {
-            "data": [self._safe_record(dict(row)) for row in page],
-            "count": len(page),
-            "limit": limit,
-            "offset": offset,
-            "truncated": truncated,
-            "download_state": "NOT_AVAILABLE",
-        }
-
-    @staticmethod
-    def _report_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
-        explicit = payload.get("evidence", [])
-        if isinstance(explicit, list):
-            items.extend(item for item in explicit[:_MAX_WINDOW] if isinstance(item, dict))
-        if len(items) >= _MAX_WINDOW:
-            return items[:_MAX_WINDOW]
-        findings = payload.get("findings", [])
-        if isinstance(findings, list):
-            for finding in findings[:_MAX_WINDOW]:
-                if not isinstance(finding, dict):
-                    continue
-                evidence = finding.get("evidence", [])
-                if not isinstance(evidence, list):
-                    continue
-                for item in evidence:
-                    if len(items) >= _MAX_WINDOW:
-                        return items
-                    if not isinstance(item, dict):
-                        continue
-                    safe_item = dict(item)
-                    safe_item.setdefault("finding_id", finding.get("id", ""))
-                    items.append(safe_item)
-        return items[:_MAX_WINDOW]
-
-    def list_report_evidence(
-        self,
-        org_id: str,
-        report_id: str,
-        *,
-        limit: int = 50,
-        offset: int = 0,
-    ) -> dict[str, Any]:
-        limit, offset = self._page(limit, offset)
-        if self.reports is None:
-            raise errors.ConfigurationError("report service is unavailable")
-        try:
-            report = self.reports.get_run(report_id, with_payload=True)
-        except errors.NotFoundError:
-            raise errors.NotFoundError("report not found") from None
-        if str(report.get("org_id", "")) != org_id:
-            raise errors.NotFoundError("report not found")
-        payload = report.get("payload")
-        common = {
-            "report_id": report_id,
-            "project_id": str(report.get("project_id", "")),
-            "report_hash": str(report.get("report_hash", ""))[:128],
-            "download_state": "NOT_AVAILABLE",
-        }
-        if not isinstance(payload, dict):
-            return {
-                "data": [],
-                "count": 0,
-                "limit": limit,
-                "offset": offset,
-                "state": "NOT_AVAILABLE",
-                "reason": "report_payload_not_persisted",
-                **common,
-            }
-        items = self._report_items(payload)
-        page = items[offset:offset + limit]
-        report_hash = str(report.get("report_hash", ""))[:128]
-        safe_items = []
-        for item in page:
-            safe_items.append({
-                "evidence_id": str(item.get("id", ""))[:128],
-                "finding_id": str(item.get("finding_id", ""))[:128],
-                "evidence_type": str(redact.redact_text(item.get("type", item.get("evidence_type", ""))))[:64],
-                "url": str(redact.redact_text(item.get("url", "")))[:2048],
-                "method": str(item.get("method", ""))[:16],
-                "status_code": str(item.get("status_code", ""))[:16],
-                "detection_reason": str(redact.redact_text(item.get("detection_reason", "")))[:500],
-                "scanner": str(redact.redact_text(item.get("scanner", "")))[:128],
-                "rule_id": str(redact.redact_text(item.get("rule_id", "")))[:128],
-                "captured_at": str(item.get("captured_at", item.get("evidence_ts", "")))[:64],
-                "integrity_reference": {
-                    "report_id": report_id,
-                    "report_hash": report_hash,
-                    "status": "REPORT_HASH_ONLY" if report_hash else "NOT_AVAILABLE",
-                },
-                "download": {
-                    "status": "NOT_AVAILABLE",
-                    "reason": "binary_evidence_store_not_configured",
-                },
-            })
-        return {
-            "data": safe_items,
-            "count": len(safe_items),
-            "limit": limit,
-            "offset": offset,
-            "state": "AVAILABLE",
-            "truncated": len(items) >= _MAX_WINDOW,
-            **common,
-        }
-
-    def download_status(self, org_id: str, evidence_id: str) -> dict[str, str]:
-        self.get_evidence(org_id, evidence_id)
-        return {
-            "status": "NOT_AVAILABLE",
-            "reason": "binary_evidence_store_not_configured",
-        }
-
-    def retention_info(self, org_id: str, project_id: str) -> dict[str, Any]:
-        self._project(org_id, project_id)
-        if self.retention is None:
-            return {
-                "kind": "evidence",
-                "days": int(models.RETENTION_DEFAULTS.get("evidence", 365)),
-                "source": "documented_default",
-                "policy_configured": False,
-            }
-        policy_rows = self.db.query(
-            "SELECT project_id FROM retention_policies WHERE org_id=? "
-            "AND kind='evidence' AND enabled=1 AND project_id IN (?, '') "
-            "ORDER BY CASE WHEN project_id=? THEN 0 ELSE 1 END LIMIT 1",
-            (org_id, project_id, project_id),
+            "JOIN projects p ON p.id=f.project_id "
+            "WHERE p.org_id=? AND e.id=? LIMIT 1",
+            (org_id, str(evidence_id or "")),
             limit=1,
         )
-        days = self.retention.effective_days(org_id, "evidence", project_id=project_id)
-        if not policy_rows:
-            source = "documented_default"
-        elif str(policy_rows[0].get("project_id", "")) == project_id:
-            source = "project_retention_policy"
-        else:
-            source = "organization_retention_policy"
-        return {
-            "kind": "evidence",
-            "days": int(days),
-            "source": source,
-            "policy_configured": bool(policy_rows),
-        }
-
-    def compliance_items(
-        self,
-        org_id: str,
-        project_id: str,
-        *,
-        category: str = "",
-        limit: int = 100,
-        offset: int = 0,
-    ) -> dict[str, Any]:
-        self._project(org_id, project_id)
-        if self.compliance_engine is None:
-            raise errors.ConfigurationError("compliance evidence engine is unavailable")
-        return self.compliance_engine.list_items(
-            project_id, category=category, limit=limit, offset=offset
-        )
-
-    def create_compliance_snapshot(
-        self,
-        org_id: str,
-        project_id: str,
-        *,
-        actor: str = "api",
-        cutoff: str = "",
-        title: str = "",
-    ) -> dict[str, Any]:
-        self._project(org_id, project_id)
-        if self.compliance_engine is None:
-            raise errors.ConfigurationError("compliance evidence engine is unavailable")
-        result = self.compliance_engine.snapshot(
-            project_id, generated_by=actor, cutoff=cutoff, title=title
-        )
-        if str(result.get("org_id", "")) != org_id:
-            raise errors.PersistenceError("evidence snapshot tenant scope mismatch")
-        return result
+        if not rows:
+            raise domain_errors.NotFoundError("Resource not found")
+        return dict(rows[0])
 
 
-__all__ = ["EvidenceService"]
+def _require_org_id(org_id: str) -> str:
+    tenant = str(org_id or "").strip()
+    if not tenant:
+        raise domain_errors.ValidationError("org_id is required")
+    return tenant
+
+
+def _export_payload(row: Mapping[str, Any]) -> dict[str, Any]:
+    raw_payload: dict[str, Any] = {}
+    for column in _EXPORTABLE_COLUMNS:
+        value = row.get(column, "")
+        limit = _EXPORT_MAX_EXCERPT if column.endswith("_excerpt") else 2048
+        raw_payload[column] = str(redact.redact_text(value))[:limit]
+    canonical_source = json.dumps(
+        raw_payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8", "strict")
+    digest = hashlib.sha256(canonical_source).hexdigest()
+    return {
+        **raw_payload,
+        "integrity_reference": {
+            "algorithm": "sha256",
+            "digest": digest,
+        },
+    }
+
+
+def _metadata_view(row: Mapping[str, Any]) -> dict[str, Any]:
+    exported = _export_payload(row)
+    evidence_id = str(exported["id"])
+    return {
+        "id": evidence_id,
+        "finding_id": str(exported["finding_id"]),
+        "evidence_type": str(exported["evidence_type"])[:64],
+        "url": str(exported["url"])[:2048],
+        "method": str(exported["method"])[:16],
+        "status_code": str(exported["status_code"])[:16],
+        "detection_reason": str(exported["detection_reason"])[:_METADATA_MAX_EXCERPT],
+        "scanner": str(exported["scanner"])[:128],
+        "rule_id": str(exported["rule_id"])[:128],
+        "captured_at": str(exported["captured_at"]),
+        "integrity_reference": dict(exported["integrity_reference"]),
+        "download": {
+            "method": "GET",
+            "href": f"/api/v1/evidence/{quote(evidence_id, safe='')}/download",
+            "media_type": "application/json",
+        },
+    }
+
+
+__all__ = [
+    "EvidenceService",
+    "export_validation_report",
+    "verify_validation_chain",
+]

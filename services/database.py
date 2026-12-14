@@ -10,8 +10,9 @@ an explicit migration rather than being guessed here.
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any, Iterator, Protocol
+from typing import Any, Protocol
 
 
 class DatabaseBackend(Protocol):
@@ -50,7 +51,7 @@ class DatabaseBackend(Protocol):
 class _LockedTransaction:
     """Hold the adapter's reentrant transaction lock until commit/rollback."""
 
-    def __init__(self, service: "DatabaseService") -> None:
+    def __init__(self, service: DatabaseService) -> None:
         self._service = service
         self._inner: Any = None
 
